@@ -1,0 +1,13 @@
+/target
+/.idea/
+/.codex/
+/.agents/
+/.aws/
+.env
+.env.*
+__pycache__/
+*.py[cod]
+*.rigproj.bak
+
+/adapters/godot/.godot/
+/adapters/godot/*.gd.uid

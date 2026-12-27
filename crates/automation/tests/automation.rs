@@ -101,7 +101,7 @@ impl Client {
         let line = self
             .replies
             .recv_timeout(Duration::from_secs(10))
-            .expect("protocol timeout");
+            .unwrap_or_else(|error| panic!("MCP response {}: {error}", self.next));
         serde_json::from_str(&line).unwrap()
     }
     fn rpc(&mut self, method: &str, params: Value) -> Value {

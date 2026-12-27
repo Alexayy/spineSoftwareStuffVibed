@@ -254,6 +254,25 @@ fn serve_connection(
 }
 
 #[cfg(target_os = "linux")]
+fn relay(mut source: impl Read, mut dest: impl Write) -> io::Result<()> {
+    // An MCP peer waits for a reply before sending the next request. Forward
+    // each available chunk immediately, even when neither end has sent EOF.
+    // Avoid bulk io::copy, which can use splice between Linux pipes and sockets.
+    let mut chunk = [0; 16 * 1024];
+    loop {
+        match source.read(&mut chunk) {
+            Ok(0) => return Ok(()),
+            Ok(n) => {
+                dest.write_all(&chunk[..n])?;
+                dest.flush()?;
+            }
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
 pub(crate) fn attach(dir: &Path) -> Result<()> {
     let meta = dir.symlink_metadata().map_err(err)?;
     let uid = rustix::process::getuid().as_raw();
@@ -273,11 +292,12 @@ pub(crate) fn attach(dir: &Path) -> Result<()> {
     stream.write_all(&proof).map_err(err)?;
     let mut sender = stream.try_clone().map_err(err)?;
     thread::spawn(move || {
-        let _ = io::copy(&mut io::stdin().lock(), &mut sender);
+        if let Err(e) = relay(io::stdin().lock(), &mut sender) {
+            eprintln!("Live MCP input closed: {e}");
+        }
         let _ = sender.shutdown(Shutdown::Write);
     });
-    io::copy(&mut stream, &mut io::stdout().lock()).map_err(err)?;
-    Ok(())
+    relay(stream, io::stdout().lock()).map_err(err)
 }
 
 #[cfg(all(test, target_os = "linux"))]
@@ -287,6 +307,40 @@ mod tests {
     use luma_document::{Command, blank};
     use serde_json::{Value, json};
     use std::{io::BufRead, os::fd::OwnedFd};
+
+    #[test]
+    fn attached_pipes_reply_before_eof_and_preserve_large_messages() {
+        let (input, mut write) = io::pipe().unwrap();
+        let (read, output) = io::pipe().unwrap();
+        let (client, server) = UnixStream::pair().unwrap();
+        let client = File::from(OwnedFd::from(client));
+        let server = File::from(OwnedFd::from(server));
+        let sender = client.try_clone().unwrap();
+        let upstream = thread::spawn(move || relay(input, sender).unwrap());
+        let downstream = thread::spawn(move || relay(client, io::BufWriter::new(output)).unwrap());
+        let (response, replies) = mpsc::channel();
+        let reader = thread::spawn(move || {
+            for line in BufReader::new(read).lines() {
+                response.send(line.unwrap()).unwrap();
+            }
+        });
+        let echo = thread::spawn(move || {
+            let mut socket = BufReader::new(server);
+            for _ in 0..3 {
+                let mut line = String::new();
+                socket.read_line(&mut line).unwrap();
+                socket.get_mut().write_all(line.as_bytes()).unwrap();
+            }
+        });
+        for line in ["initialize", &"x".repeat(128 * 1024), "tools/list"] {
+            writeln!(write, "{line}").unwrap();
+            assert_eq!(replies.recv_timeout(Duration::from_secs(5)).unwrap(), line);
+        }
+        drop(write);
+        for worker in [upstream, downstream, reader, echo] {
+            worker.join().unwrap();
+        }
+    }
 
     #[test]
     fn transient_local_edits_prevent_remote_writes_but_allow_reads() {

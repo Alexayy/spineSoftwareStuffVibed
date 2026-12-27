@@ -2,7 +2,10 @@
 //! chords directly so artists do not have to learn the configuration syntax.
 use super::*;
 use gdk::{Key, ModifierType as Mods};
-use std::{cell::Cell, collections::BTreeMap};
+use std::{
+    cell::Cell,
+    collections::{BTreeMap, BTreeSet},
+};
 type Chord = (Key, Mods);
 type Bindings = BTreeMap<String, String>;
 struct Action(&'static str, &'static str, fn(&mut State) -> Result<()>);
@@ -76,6 +79,12 @@ fn normalized(k: Key, m: Mods) -> Chord {
 fn key_reserved((k, m): Chord) -> bool {
     k == Key::F6 && (m.is_empty() || m == Mods::SHIFT_MASK)
 }
+fn bindable((k, m): Chord) -> bool {
+    k != Key::Escape
+        && !key_reserved((k, m))
+        && (gtk::accelerator_valid(k, m)
+            || matches!(k, Key::Left | Key::Right | Key::Up | Key::Down))
+}
 fn defaults() -> Vec<Chord> {
     ACTIONS
         .iter()
@@ -88,7 +97,7 @@ fn decode(map: &Bindings) -> Result<Vec<Chord>> {
         let code = map.get(action.0).map(String::as_str).unwrap_or(action.1);
         let (k, m) = gtk::accelerator_parse(code).ok_or("Unknown shortcut")?;
         let chord = normalized(k, m);
-        if keys.contains(&chord) || k == Key::Escape {
+        if keys.contains(&chord) || !bindable(chord) {
             return Err(format!("Reserved or duplicate shortcut for {}", action.0));
         }
         keys.push(chord)
@@ -112,14 +121,46 @@ fn read() -> Vec<Chord> {
 }
 thread_local! {static SHORTCUTS:RefCell<Vec<Chord>>=RefCell::new(read());}
 
-pub fn attach(win: &impl IsA<gtk::Widget>, state: &Shared) {
+// An entry may focus an internal GtkText. Popovers and text editors own
+// their keyboard input, including Space, arrows and clipboard shortcuts.
+fn local_input(w: &gtk::Widget) -> bool {
+    std::iter::successors(Some(w.clone()), |w| w.parent())
+        .any(|w| w.is::<gtk::Editable>() || w.is::<gtk::TextView>() || w.is::<gtk::Popover>())
+}
+
+pub fn attach(win: &impl IsA<gtk::Window>, state: &Shared, timeline: Option<&gtk::DrawingArea>) {
     let keys = gtk::EventControllerKey::new();
+    keys.set_name(Some("luma-shortcuts"));
+    // GTK buttons activate on Space before a bubbling handler can see it.
+    keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+    let held = Rc::new(RefCell::new(BTreeSet::new()));
+    let pressed = held.clone();
+    win.connect_is_active_notify(move |win| {
+        if !win.is_active() {
+            pressed.borrow_mut().clear();
+        }
+    });
+    let pressed = held.clone();
+    keys.connect_key_released(move |_, _, code, _| {
+        pressed.borrow_mut().remove(&code);
+    });
+    let timeline = timeline.map(|t| t.downgrade());
     let st = state.clone();
-    keys.connect_key_pressed(move |input, key, _, mods| {
+    keys.connect_key_pressed(move |input, key, code, mods| {
         if let Some(focus) = input.widget().and_then(|w| w.root()?.focus())
-            && (focus.is::<gtk::Editable>() || focus.is::<gtk::TextView>())
+            && (local_input(&focus)
+                || (accessibility::timeline_key(key, mods)
+                    && timeline
+                        .as_ref()
+                        .and_then(|t| t.upgrade())
+                        .is_some_and(|t| t.has_focus())))
         {
             return glib::Propagation::Proceed;
+        }
+        // A held shortcut must not become a different command if the
+        // modifier is released first. Leave frame and key stepping repeatable.
+        if held.borrow().contains(&code) {
+            return glib::Propagation::Stop;
         }
         if key == Key::Escape {
             let mut s = st.borrow_mut();
@@ -134,10 +175,13 @@ pub fn attach(win: &impl IsA<gtk::Widget>, state: &Shared) {
         let Some(i) = SHORTCUTS.with_borrow(|v| v.iter().position(|k| *k == chord)) else {
             return glib::Propagation::Proceed;
         };
+        if !matches!(ACTIONS[i].1, "Left" | "Right" | "comma" | "period") {
+            held.borrow_mut().insert(code);
+        }
         st.borrow_mut().action(ACTIONS[i].2);
         glib::Propagation::Stop
     });
-    win.add_controller(keys)
+    win.as_ref().add_controller(keys)
 }
 fn label((k, m): Chord) -> glib::GString {
     gtk::accelerator_get_label(k, m)
@@ -210,9 +254,7 @@ pub fn open(parent: &ApplicationWindow) {
                 status.set_text("F6 and Shift with F6 move between panels.");
                 return glib::Propagation::Stop;
             }
-            if !gtk::accelerator_valid(chord.0, chord.1)
-                && !matches!(k, Key::Left | Key::Right | Key::Up | Key::Down)
-            {
+            if !bindable(chord) {
                 return glib::Propagation::Stop;
             }
             let mut values = draft.borrow_mut();
@@ -271,6 +313,8 @@ pub fn check() {
     assert_eq!(decode(&map).unwrap(), keys);
     map.insert("Undo".into(), "<Control>s".into());
     assert!(decode(&map).is_err());
-    map.insert("Undo".into(), "Escape".into());
-    assert!(decode(&map).is_err());
+    for code in ["Escape", "F6", "<Shift>F6", "Tab"] {
+        map.insert("Undo".into(), code.into());
+        assert!(decode(&map).is_err(), "{code}");
+    }
 }

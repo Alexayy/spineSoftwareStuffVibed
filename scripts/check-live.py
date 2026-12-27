@@ -52,6 +52,12 @@ def check(child):
     tools = {entry["name"] for entry in request("tools/list", {})["tools"]}
     assert {"get_project", "apply_commands", "undo", "redo"} <= tools
     assert not {"open_project", "save_project", "export_runtime", "import_audio"} & tools
+    skills = tool("get_capabilities")["skills"]
+    assert set(skills) == {"luma-rigging", "luma-animator", "luma-publish", "luma-texture-cleanup"}
+    for name in skills:
+        guide = tool("get_capabilities", dict(skill=name))["skill"]
+        assert guide["uri"] == f"luma://skills/{name}"
+        assert request("resources/read", dict(uri=guide["uri"]))["contents"][0]["text"] == guide["text"]
     doc = tool("get_project")
     guard = dict(document_id=doc["document_id"], expected_revision=0)
     rig = doc["rigs"][0]

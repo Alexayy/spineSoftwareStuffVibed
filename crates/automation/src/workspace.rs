@@ -1,8 +1,10 @@
 //! MCP only sees non-hidden, ordinary, direct children of one explicit root.
 //! On Linux hold the directory open and resolve inputs with openat + NOFOLLOW.
+mod cutout;
 mod documents;
 pub(crate) mod list;
 mod recovery;
+mod texture;
 use crate::motion::{self, MotionFile};
 use crate::{
     Guard, Snapshot, err, import_command,
@@ -291,6 +293,7 @@ impl Workspace {
                 files.sort();
                 Ok(json!({"files":files,"scan_limit":4096}))
             }
+            "clean_texture" => self.clean_texture(name, a),
             "unpack_atlas" => {
                 let destination = a["destination"].as_str().ok_or("Missing destination")?;
                 let output = self.path(destination, &[])?;
@@ -507,6 +510,7 @@ impl Workspace {
                 report["revision"] = json!(doc.revision());
                 Ok(report)
             }
+            "import_cutout" => self.import_cutout(name, a),
             "import_layered_art" => {
                 let doc = self.doc.as_ref().ok_or("NO_PROJECT")?;
                 guard(a)?.check(doc)?;

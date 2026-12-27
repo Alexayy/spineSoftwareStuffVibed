@@ -10,6 +10,8 @@ import sys
 import tempfile
 import zipfile
 
+from package_adapters import check_skills
+
 
 def check_players(player, godot, bundle):
     subprocess.run([player, bundle, "Walk"], check=True, timeout=60)
@@ -40,6 +42,7 @@ with tempfile.TemporaryDirectory(prefix="Luma portable Ž ") as tmp:
         assert z.testzip() is None
         z.extractall(tmp)
     base = Path(tmp) / archive.stem
+    check_skills(base)
     for row in (base / "SHA256SUMS.txt").read_text(encoding="utf-8").splitlines():
         digest, name = row.split("  ", 1)
         assert hashlib.sha256((base / name).read_bytes()).hexdigest() == digest, name
@@ -51,7 +54,9 @@ with tempfile.TemporaryDirectory(prefix="Luma portable Ž ") as tmp:
                  "adapters/unity/LumaRuntime.cs", "adapters/unity/LumaAttachment.shader",
                  "adapters/luma_bridge.h"]:
         assert (base/name).is_file(), name
-    assert {p.name for p in (base / "Examples").iterdir()} == {"Lift.rigproj", "Lift.gif", "README.md"}
+    assert {p.name for p in (base / "Examples").iterdir()} == {"Lift.rigproj", "Lift.gif", "README.md", "EmberMage"}
+    for f in ["README.md", "source/Mage.png", "source/mask-plan.json"]:
+        assert (base / "Examples/EmberMage" / f).is_file(), f
     imports = json.loads((base / "system-dlls.json").read_text())
     assert "user32.dll" in imports["luma-studio.exe"]
     for binary in ("luma-player.exe", "luma-godot.exe", "luma_bridge.dll"):
@@ -72,6 +77,7 @@ with tempfile.TemporaryDirectory(prefix="Luma portable Ž ") as tmp:
         cli = args.host_cli.resolve(strict=True)
         print("Cross check only. Windows executable launch skipped.")
     for cmd in [["validate", "Workspace/Beacon.rigproj"], ["validate","Examples/Lift.rigproj"],
+                ["validate", "Examples/EmberMage/EmberMage.rigproj"],
                 ["render", "Workspace/Beacon.rigproj", "first.png", "--size", "128"],
                 ["export", "Workspace/Beacon.rigproj", "out"], ["verify", "out"]]:
         subprocess.run([cli, *cmd], cwd=base, check=True, timeout=45, stdout=subprocess.PIPE)

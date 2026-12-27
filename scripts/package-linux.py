@@ -100,8 +100,7 @@ def main():
         docs = (path.relative_to(ROOT) for path in sorted((ROOT / "docs").rglob("*"))
                 if path.is_file() and path.suffix in {".md", ".gif", ".png"})
         for src in ("README.md", "scripts/check-live.py", "scripts/check-interchange.py",
-                    "scripts/check-codex.py", "scripts/connect-codex.sh", "examples/README.md",
-                    "examples/Lift.rigproj", "examples/Lift.gif", *docs):
+                    "scripts/check-codex.py", "scripts/connect-codex.sh", *docs):
             (base / src).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(ROOT / src, base / src)
         (base / notice_file.name).write_text(notices(crates, triple, args.portable), encoding="utf-8")

@@ -32,6 +32,8 @@ Audio import and movie encoding need FFmpeg. Put a trusted ffmpeg.exe with the e
 
 ## Connect Codex and games
 
+Open `skills/README.md` in the extracted Windows folder for a first session and optional project skills. The server exposes texture cleanup, rigging, animation and publishing guidance to MCP clients without a global install.
+
 Run **Connect Codex.cmd** for a headless server. Use [codex.md](codex.md) for a visible live editor or manual registration and [artist-tools.md](artist-tools.md) for example workflows. The single EXE also accepts `--stdio --workspace DIRECTORY` and `--live-stdio`. The game adapters share the library in **adapters/godot**. Follow [godot.md](godot.md) or [unity.md](unity.md).
 
 ## Verification and remaining differences

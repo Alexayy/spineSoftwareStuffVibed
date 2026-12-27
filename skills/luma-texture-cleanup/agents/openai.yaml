@@ -1,0 +1,4 @@
+interface:
+  display_name: "Luma Texture Cleanup"
+  short_description: "Recover ink edges, inspect alpha and verify masks"
+  default_prompt: "Use $luma-texture-cleanup to inspect my original PNG, repair only damaged edge pixels and show registered comparisons before cutting or reimporting."

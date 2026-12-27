@@ -1,0 +1,4 @@
+interface:
+  display_name: "STS2 Animation"
+  short_description: "Prepare and review a custom combat set in Luma"
+  default_prompt: "Use $sts2-animation to animate my character for combat and show previews before the final export."

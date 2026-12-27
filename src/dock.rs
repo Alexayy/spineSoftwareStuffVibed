@@ -207,7 +207,7 @@ impl Dock {
         }
     }
     pub fn menu(&self, win: &ApplicationWindow, bar: &Panel, state: &Shared) {
-        shortcuts::attach(&self.floating, state);
+        shortcuts::attach(&self.floating, state, None);
         let menu = gtk::MenuButton::builder().label("Layout").build();
         let popup = gtk::Popover::new();
         let body = column();

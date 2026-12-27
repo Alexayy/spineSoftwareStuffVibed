@@ -133,6 +133,45 @@ The default page holds 64 files. Set `limit` from 1 through 128. Repeat with the
 
 A scan considers at most 4,096 directory entries and checks at most 32 MiB of potential skeleton JSON. When `truncated` is true, `total` counts only matches within that scan. Use a smaller dedicated workspace to see all candidates. An image, motion or other nonskeleton filter skips generic JSON inspection. The existing `list_projects` tool remains available for clients expecting only project names.
 
+#### Recover texture edges
+
+Headless `clean_texture` operates on a workspace PNG, even before opening a project. Start with a copy and a new destination. Inspect the original alpha on several backgrounds. The [texture cleanup guide](../skills/luma-texture-cleanup/SKILL.md) covers mask ownership, damaged outlines, pinholes, matte recovery and sample settings.
+
+```json
+{"path":"original.png","destination":"ink-v2.png","strength":65,"dry_run":true}
+```
+
+- Use optional `polygons` and `holes` in the source coordinates described below. Omitting the polygons selects the whole image. Protect thin strokes, intentional pixel art and translucent effects. Select only the external silhouette if you have already split the artwork.
+- Strength is an integer from 0 to 100, default 65. The filter adds partial coverage at eligible hard corners without changing which pixels reach alpha 128. It samples color from adjacent opaque ink. Soft edges and fully enclosed holes need separate inspection.
+- For known matte contamination, optionally supply `matte` as six RGB hex digits. This reverses compositing in byte RGB for selected partially transparent pixels. Use strength 0 for color correction alone. A black outline by itself gives no evidence of a black matte.
+- `isolated` reports fully opaque pixels with no visible neighbor, diagonals included. It checks neighbors outside the mask as well. Inspect the samples before setting `remove_isolated` to an array of up to 1,024 distinct source coordinates such as `[[38,71]]`. Only those selected points lose alpha. Check `removed` and keep intentional marks. The default preserves all isolated pixels.
+- Review `changed`, `alpha_changed`, `rgb_changed`, dimensions and `output_sha256`. Set `dry_run` to false and pass the same arguments with the returned `source_sha256`. Changing the source or using an existing destination fails. The original and any open document stay untouched. Verify the new PNG on contrasting backgrounds before importing.
+
+For comparison, `render_preview` and `export_images` accept `supersample` values 1 (default), 2 and 4. Keep framing and output size fixed. Higher sampling improves resampled edges and costs more memory and time. Contact sheets use their normal preview sampling. Validate the actual published images.
+
+#### Cut one PNG into registered parts
+
+For a flat PNG, a headless client can choose `import_cutout` instead of the suggested single-image import. The client or artist identifies seams and occlusions. Luma rasterizes the supplied masks, repairs specified overlaps, crops each part and preserves registration. Read the worked example in `luma://skills/luma-rigging` or call `get_capabilities` with `{"skill":"luma-rigging"}`.
+
+1. Use a fresh document or an isolated copy. Supply `document_id`, `expected_revision`, `path` as one workspace PNG filename, `parts` and explicit `dry_run: true`. Optionally supply `rig` and `bone` IDs.
+2. List parts back to front. Use a distinct `name` per part that is free among the rig's slots. Each `polygons` array defines a union of contours. Optional `holes` subtract contours from that part. The nearest covering part receives the visible pixel. A part's optional `alpha_min` sets the minimum source alpha, default 1.
+3. Use source pixels with the origin at the top left, X right and Y down. A contour holds at least three `[x,y]` pairs and closes implicitly. Fractional coordinates are allowed. For a canvas of width W and height H, convert a pivot to `[x-W/2, H/2-y]` in the import bone's space.
+4. Each optional `fills` entry contains a `polygon` and optionally a six-digit `color` such as `"6D3328"`. Omit the color to extend neighboring texture into a touching region. Fills preserve a part's visible pixels and can cover transparent areas. Keep them behind the intended cover. Repaired pixels are estimates.
+5. Check `width`, `height`, `layer_count` and the returned `layers`. Each layer has a source `rect` in `[left,top,width,height]` order and a `repaired_pixels` count. Inspect `coverage` before applying the plan.
+6. Repeat with `dry_run: false` and the returned `source_sha256` to guard against source changes. Only applied IDs are persistent. The import is one undo step. Inspect the setup and test the intended extreme poses before accepting the cuts.
+
+Both preview and apply report `coverage` at a fixed `alpha_threshold` of 128. Each of the following three categories counts distinct source positions across all layers. The result gives the `count`, the bounding `rect` or `null` when empty, and up to eight integer `[x,y]` examples in `samples` spread through the affected pixels in row order.
+
+| Category | What to inspect |
+|---|---|
+| `coverage.unclaimed` | Source pixels with alpha at least 128 that no part retained after masking and alpha filtering. A fill covering one of these pixels leaves the original unclaimed. Check for missed fragments, especially small detached details. |
+| `coverage.unclaimed_faint` | Untaken source pixels with alpha from 1 to 127. Inspect lost ink antialiasing separately from background haze or deliberate exclusions. |
+| `coverage.outside_repairs` | Opaque repairs over source alpha below 128. Check unwanted silhouette changes, fringes or filled negative spaces. Overlapping repairs at the same location count once here. |
+
+`coverage.fragmented_layers` lists layers with multiple eight-connected source regions after ownership and alpha filtering, before any fills. Each entry includes `name`, `alpha_min`, `components`, the total `secondary_pixels` outside the largest region, and up to four `largest_secondary` regions by count with source-space rectangles. Inspect these regions on isolated layers. Multiple islands can be intentional, for example two eyes or sparks. A wrongly assigned fingertip can still be connected to its neighbor, so always check the moving silhouette as well.
+
+Keep the PNG within 4096 pixels per side, with 1 to 128 parts and up to 16,384 contour vertices total. Coordinates must be within ±32,768. Existing textures and new crops share the 64 Mi pixel project budget. Store the reusable mask plan with the source dimensions outside the editable document when needed.
+
 #### Work with several open projects
 
 Call `list_documents` to see the active document first, then others in order of most recent use. Each row has its own `guard`, a `path` or null for unsaved work, `saved_revision`, current `revision` and `dirty` flag. A clean new project can still be unsaved. Only the active document receives edits. Each retains its own undo history, pending drafts and save preconditions.
@@ -326,6 +365,8 @@ Contact sheets use a single camera. Select one of `frames` for even half-open sa
 `get_asset_thumbnail` takes an `asset` UUID and optional maximum `size` from 16 through 512 pixels. It returns a PNG, source dimensions and the first 128 attachment references. The thumbnail preserves aspect ratio and uses nearest sampling without upscaling.
 
 ### Resources and artifact lifetime
+
+Both modes expose `luma://guide/animation` and four built-in Markdown skills before a project opens. Use `resources/list` and `resources/read` for `luma://skills/luma-texture-cleanup`, `luma://skills/luma-rigging`, `luma://skills/luma-animator` or `luma://skills/luma-publish`. Clients with tool calls only can list names in `get_capabilities({}).skills` and read the same text with `get_capabilities({"skill":"luma-animator"}).skill.text`. These are build-time documents. Project-specific examples ship as optional files only. See `skills/README.md` at the distribution root.
 
 `validate_project` checks project invariants, summarizes mesh binding and reports structured diagnostics for empty clips, missing animation, partial binding, ambiguous roles or unused textures. The response includes up to 128 diagnostics and a total count. Discovery exposes three resource templates.
 

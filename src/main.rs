@@ -773,7 +773,7 @@ fn connect_input(
     scrub.connect_drag_update(follow(state.clone(), false));
     scrub.connect_drag_end(follow(state.clone(), true));
     time.add_controller(scrub);
-    shortcuts::attach(win, state);
+    shortcuts::attach(win, state, Some(time));
     let drop = gtk::DropTarget::new(gio::File::static_type(), gdk::DragAction::COPY);
     drop.set_types(&[gdk::FileList::static_type(), gio::File::static_type()]);
     let st = state.clone();

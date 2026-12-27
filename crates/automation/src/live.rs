@@ -415,6 +415,9 @@ mod tests {
             json!({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"get_motion_metrics","arguments":{"samples":3}}}),
             json!({"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"render_preview","arguments":{"size":32,"overlays":["bones"]}}}),
             json!({"jsonrpc":"2.0","id":9,"method":"resources/list"}),
+            json!({"jsonrpc":"2.0","id":10,"method":"resources/read","params":{"uri":"luma://skills/luma-animator"}}),
+            json!({"jsonrpc":"2.0","id":11,"method":"resources/read","params":{"uri":"luma://skills/luma-texture-cleanup"}}),
+            json!({"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"get_capabilities","arguments":{"skill":"luma-texture-cleanup"}}}),
         ];
         // Tests can pass an already-connected pair even on hosts where creating
         // a named socket is disallowed. The desktop test covers discovery too.
@@ -476,6 +479,25 @@ mod tests {
         let art = &responses[8]["result"]["structuredContent"]["artifact"];
         assert_eq!(art["revision"], 2);
         assert_eq!(responses[9]["result"]["resources"][2]["uri"], art["uri"]);
+        let skill = &responses[10]["result"]["contents"][0];
+        assert!(
+            responses[9]["result"]["resources"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|r| r["uri"] == skill["uri"])
+        );
+        assert!(
+            skill["text"]
+                .as_str()
+                .unwrap()
+                .contains("name: luma-animator")
+        );
+        let cleanup = &responses[11]["result"]["contents"][0];
+        let from_tool = &responses[12]["result"]["structuredContent"]["skill"];
+        assert_eq!(cleanup["uri"], "luma://skills/luma-texture-cleanup");
+        assert_eq!(cleanup["text"], from_tool["text"]);
+        assert_eq!(from_tool["name"], "luma-texture-cleanup");
         assert_eq!(commits, 1);
         assert_eq!(doc.project().rigs[0].clips[1].name, "MCP");
         doc.undo(2).unwrap();

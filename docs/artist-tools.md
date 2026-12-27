@@ -43,7 +43,15 @@ Use this guide from Codex or another MCP client. The server exposes it at `luma:
 
 ## Bind imported art
 
-In a headless workspace call `list_workspace` with `{"kind":"image"}`. Use the returned `path` with its suggested `tool`, either `import_image` or `import_layered_art`. Read the exact slot names from `get_animation_context`. Call `draft_rig` with parents before children. The example assumes a 32-pixel region centered on the root and a slot named Arm.
+In a headless workspace call `list_workspace` with `{"kind":"image"}`. Use the returned `path` with `import_image` for individual sprites or `import_layered_art` for a PSD.
+
+For jagged ink, pinholes or colored fringes, read `luma://skills/luma-texture-cleanup`. Compare the original PNG at native resolution with a rendered frame on light and dark backgrounds. A downscaled thumbnail uses nearest sampling and can exaggerate stair steps. If a clean edge breaks only in motion, inspect which layer owns the pixels before touching the source.
+
+To check whether a jagged edge comes from sampling, compare the same `render_preview` request at the default `supersample` of 1 and at 2 or 4. For example, use `{"size":512,"tick":0,"supersample":2}`. Luma samples the art at twice the resolution on each axis, then averages colors by alpha before drawing the background and overlays. The PNG and camera stay at 512 × 512. A factor of 4 takes 16 samples per pixel. This setting applies only to a single preview. Set the export profile separately.
+
+For a whole PNG that needs independent moving parts, read `luma://skills/luma-rigging`. Inspect the original, trace mask polygons at actual source coordinates and call `import_cutout` with parts ordered back to front. Use `fills` for hidden joint surfaces. For instance, a raised arm can reveal a hole in the coat beneath it. Mark the missing patch on the coat and inspect the result with the arm at its maximum lift. Check the dry run and repeat with the returned source digest and `dry_run: false`. Keep the original file as the reference.
+
+After import, read the exact slot names from `get_animation_context`. Call `draft_rig` with parents before children. The example assumes a 32-pixel region centered on the root and a slot named Arm.
 
 ```json
 {

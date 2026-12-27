@@ -13,6 +13,7 @@ mod audio;
 mod catalog;
 mod cli;
 mod codex;
+mod cutout;
 #[cfg(any(target_os = "linux", windows))]
 mod live;
 mod motion;

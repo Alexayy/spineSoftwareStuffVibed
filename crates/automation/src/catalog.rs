@@ -24,6 +24,83 @@ fn new_document(mut fields: Fields) -> Fields {
 fn selection() -> Fields {
     vec![("rig?", id()), ("clip?", id()), ("skin?", id())]
 }
+
+fn supersample() -> Value {
+    json!({"type":"integer","minimum":1,"maximum":4,"enum":[1,2,4],"default":1})
+}
+
+fn polygon_schema() -> Value {
+    let point = json!({"type":"array","items":{"type":"number","minimum":-32768,"maximum":32768},"minItems":2,"maxItems":2});
+    json!({"type":"array","items":point,"minItems":3,"maxItems":16384})
+}
+
+fn cleanup_fields() -> Fields {
+    vec![
+        ("path", string()),
+        ("destination", string()),
+        ("dry_run", boolean()),
+        ("source_sha256?", string()),
+        ("strength?", count(0, 100)),
+        (
+            "remove_isolated?",
+            json!({"type":"array","maxItems":1024,"items":{
+                "type":"array","minItems":2,"maxItems":2,"items":count(0,4095)
+            }}),
+        ),
+        (
+            "matte?",
+            json!({"type":"string","pattern":"^[0-9a-fA-F]{6}$"}),
+        ),
+        (
+            "polygons?",
+            json!({"type":"array","items":polygon_schema(),"minItems":1,"maxItems":5461}),
+        ),
+        (
+            "holes?",
+            json!({"type":"array","items":polygon_schema(),"minItems":0,"maxItems":5461}),
+        ),
+    ]
+}
+
+fn cutout_fields() -> Fields {
+    let polygon = polygon_schema();
+    let fill = object(vec![
+        ("polygon", polygon.clone()),
+        (
+            "color?",
+            json!({"type":"string","pattern":"^[0-9a-fA-F]{6}$"}),
+        ),
+    ]);
+    let part = object(vec![
+        ("name", string()),
+        (
+            "polygons",
+            json!({"type":"array","items":polygon,"minItems":1,"maxItems":5461}),
+        ),
+        (
+            "holes?",
+            json!({"type":"array","items":polygon,"minItems":0,"maxItems":5461}),
+        ),
+        (
+            "fills?",
+            json!({"type":"array","items":fill,"minItems":0,"maxItems":5461}),
+        ),
+        ("alpha_min?", count(0, 255)),
+    ]);
+    let mut fields = guard();
+    fields.extend([
+        ("path", string()),
+        ("rig?", id()),
+        ("bone?", id()),
+        ("source_sha256?", string()),
+        ("dry_run", boolean()),
+        (
+            "parts",
+            json!({"type":"array","items":part,"minItems":1,"maxItems":128}),
+        ),
+    ]);
+    fields
+}
 fn sampling() -> Fields {
     let mut f = selection();
     let layer = object(vec![
@@ -167,6 +244,75 @@ fn tool(name: &str, description: &str, fields: Fields, read_only: bool) -> Value
         fields["samples"] = json!({"type":"array","items":{"type":"object","required":["tick","world","draws","collapsed_triangles"]}});
         fields["seam"] = json!({"type":"object"});
     }
+    if name == "clean_texture" {
+        for k in ["path", "destination", "source_sha256", "output_sha256"] {
+            fields[k] = string();
+        }
+        fields["dry_run"] = boolean();
+        fields["strength"] = count(0, 100);
+        let side = u64::from(luma_runtime::MAX_SIDE);
+        for k in ["width", "height"] {
+            fields[k] = count(1, side);
+        }
+        for k in ["alpha_changed", "rgb_changed"] {
+            fields[k] = count(0, side * side);
+        }
+        for key in ["changed", "isolated"] {
+            fields[key] = json!({"type":"object","required":["count","rect","samples"]});
+        }
+        fields["removed"] = count(0, 1024);
+    }
+    if name == "import_cutout" {
+        fields["dry_run"] = boolean();
+        fields["source_sha256"] = string();
+        fields["rig"] = id();
+        fields["bone"] = id();
+        for k in ["width", "height"] {
+            fields[k] = count(1, u64::from(luma_runtime::MAX_SIDE));
+        }
+        fields["layer_count"] = count(1, 128);
+        fields["repaired_pixels"] = count(0, luma_runtime::MAX_PIXELS);
+        let side = u64::from(luma_runtime::MAX_SIDE);
+        let rect = json!({"type":"array","items":count(0,side),"minItems":4,"maxItems":4});
+        let sample = json!({"type":"array","items":count(0,side-1),"minItems":2,"maxItems":2});
+        let outliers = object(vec![
+            ("count", count(0, side * side)),
+            ("rect", json!({"anyOf":[rect,{"type":"null"}]})),
+            (
+                "samples",
+                json!({"type":"array","items":sample,"maxItems":8}),
+            ),
+        ]);
+        let fragment = object(vec![
+            ("name", string()),
+            ("alpha_min", count(1, 255)),
+            ("components", count(2, side * side)),
+            ("secondary_pixels", count(1, side * side)),
+            (
+                "largest_secondary",
+                json!({"type":"array","maxItems":4,"items":object(vec![("count",count(1,side*side)),("rect",rect.clone())])}),
+            ),
+        ]);
+        fields["coverage"] = object(vec![
+            (
+                "fragmented_layers",
+                json!({"type":"array","items":fragment,"maxItems":128}),
+            ),
+            ("unclaimed_faint", outliers.clone()),
+            ("alpha_threshold", count(128, 128)),
+            ("unclaimed", outliers.clone()),
+            ("outside_repairs", outliers),
+        ]);
+        let layer = object(vec![
+            ("name", string()),
+            ("asset", id()),
+            ("slot", id()),
+            ("attachment", id()),
+            ("rect", rect),
+            ("repaired_pixels", count(0, luma_runtime::MAX_PIXELS)),
+        ]);
+        fields["layers"] = json!({"type":"array","items":layer,"minItems":1,"maxItems":128});
+    }
     json!({"name":name,"description":description,"inputSchema":schema,"outputSchema":output,
         "annotations":{"readOnlyHint":read_only,"destructiveHint":!read_only,"openWorldHint":false}})
 }
@@ -188,6 +334,7 @@ pub fn tools(live: bool) -> Vec<Value> {
     batch.extend(viewport());
     let mut frame = sampling();
     frame.push(("size?", count(16, 1024)));
+    frame.push(("supersample?", supersample()));
     frame.extend(viewport());
     let mut sheet = selection();
     sheet.extend([("frames?", count(1, 16)), ("size?", count(16, 256))]);
@@ -323,8 +470,8 @@ pub fn tools(live: bool) -> Vec<Value> {
         ),
         tool(
             "get_capabilities",
-            "Report version, transport, active permissions, motion recipes, and limits.",
-            vec![],
+            "Report permissions, motion recipes, limits and available skills. Pass skill to read its full guide and 12 animation principles checklist before working.",
+            vec![("skill?",json!({"type":"string","enum":crate::protocol::skill_names()}))],
             true,
         ),
         tool(
@@ -398,7 +545,7 @@ pub fn tools(live: bool) -> Vec<Value> {
         ),
         tool(
             "render_preview",
-            "Return PNG and camera for one evaluated pose. Set center_x, center_y and zoom together. Optional checker or RRGGBBAA background. Defaults to first rig and clip, 384 pixels, tick zero. Set setup to omit animation.",
+            "Return PNG and camera for one evaluated pose. Set center_x, center_y and zoom together. Optional supersample 1 (default), 2 or 4 smooths edges before overlays at the requested size. Optional checker or RRGGBBAA background. Defaults to first rig and clip, 384 pixels, tick zero. Set setup to omit animation.",
             frame,
             true,
         ),
@@ -508,6 +655,7 @@ pub fn tools(live: bool) -> Vec<Value> {
         let mut images = export.clone();
         images.push(("recoverable?", boolean()));
         images.extend(selection());
+        images.push(("supersample?", supersample()));
         images.extend([
             (
                 "format",
@@ -524,7 +672,7 @@ pub fn tools(live: bool) -> Vec<Value> {
             ("name?",string()), ("frames?",count(1,256)), ("size?",count(16,1024)),
             ("start_tick?",count(0,i64::MAX as u64)), ("end_tick?",count(0,i64::MAX as u64)),
             ("include_last?",boolean()),("preroll_cycles?",count(0,16)),("audio?",boolean()),("jpeg_quality?",count(1,100)),
-            ("loops?",count(0,65535)),("supersample?",json!({"type":"integer","minimum":1,"maximum":4,"enum":[1,2,4]})),
+            ("loops?",count(0,65535)),("supersample?",supersample()),
             ("background?",string()),("page_size?",count(3,4096)),("padding?",count(0,32)),("extrusion?",count(0,32)),
             ("trim?",boolean()),("rotate?",boolean()),("aliases?",boolean())
         ]);
@@ -553,6 +701,8 @@ pub fn tools(live: bool) -> Vec<Value> {
             tool("save_project","Save to a root-level .rigproj. Replacing the current file requires overwrite and server permission.",save,false),
             tool("import_audio","Embed a workspace WAV, MP3 or OGG cue (32 MiB, 60 seconds, requires FFmpeg). Supply name and tick to create an event or event UUID alone to relink. Gain and balance default to existing settings or 1 and 0. Preview with dry_run first.",audio,false),
             tool("import_layered_art","Place the supported 8-bit RGB raster layers from a PSD relative to the selected bone. Inspect warnings and layers with dry_run first.",import.clone(),false),
+            tool("clean_texture","Repair hard alpha steps on a workspace PNG before cutting. Keep registration and write only a new destination PNG. Optional polygons and holes use top-left source pixels. Strength 0..100 (default 65), 0 skips coverage correction. Optional RRGGBB matte removes a known matte from semi-transparent RGB. Inspect isolated samples before including explicit [x,y] points in remove_isolated. Preview with dry_run, then repeat with source_sha256. Does not edit any open project.",cleanup_fields(),false),
+            tool("import_cutout","Split a workspace PNG into named parts in back-to-front order. Trace polygons and holes in source pixels from top left, with 16384 vertices total. Add fills under joints or occluders with optional RRGGBB color. Set alpha_min to discard faint pixels. Source center maps to the selected bone. Inspect dry_run coverage for fragmented_layers, unclaimed art, unclaimed_faint and repairs outside the silhouette, then pass source_sha256 to pin the PNG. One edit imports all parts.",cutout_fields(),false),
             tool("import_image","Import a root-level PNG or JPEG on the selected bone, defaulting to the first root. Creates asset, slot and region.",import,false),
             tool("export_pose","Capture all bone channels before constraints at tick in a fresh .rigpose file. Defaults to first clip. Select setup at tick zero to capture rest transforms. Set dry_run to validate without writing.",export_pose,false),
             tool("import_pose","Apply all seven transform keys per bone to a destination clip at tick. Existing keys at that tick are updated. Set dry_run explicitly to preview or commit.",import_pose,false),
@@ -594,7 +744,14 @@ pub fn check(tools: &[Value], name: &str, args: &Value) -> Result<()> {
         let spec = schema["properties"]
             .get(key)
             .ok_or_else(|| format!("Unknown argument {key}"))?;
-        if matches!(name, "draft_animation" | "draft_rig" | "review_animation") {
+        if matches!(
+            name,
+            "draft_animation"
+                | "draft_rig"
+                | "review_animation"
+                | "import_cutout"
+                | "clean_texture"
+        ) {
             artist::validate(key, value, spec)?;
         }
         let ok = match spec["type"].as_str() {

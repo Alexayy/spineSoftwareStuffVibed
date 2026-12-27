@@ -96,7 +96,7 @@ fn menu() -> Handle {
             "&Edit",
             &[
                 (UNDO, "Undo\tCtrl+Z"),
-                (REDO, "Redo\tCtrl+Y"),
+                (REDO, "Redo\tCtrl+Y or Ctrl+Shift+Z"),
                 (CHILD, "Add child bone\tB"),
                 (NEW_CLIP, "Create clip\tN"),
                 (KEY, "Key selected bone\tK"),
@@ -152,50 +152,73 @@ fn menu() -> Handle {
         root
     }
 }
-fn shortcut(v: usize) -> usize {
-    if unsafe { GetKeyState(17) } < 0 {
-        return match v {
-            78 => NEW,
-            79 => OPEN,
-            83 if unsafe { GetKeyState(16) } < 0 => COPY,
-            83 => SAVE,
-            90 => UNDO,
-            89 => REDO,
-            73 => IMPORT,
-            _ => 0,
-        };
+const WM_KEYDOWN: u32 = 0x0100;
+// Bit 30 of WM_KEYDOWN is set for automatic repeats of a held key.
+const WAS_DOWN: isize = 1 << 30;
+fn shortcut(v: usize, lparam: isize, ctrl: bool, shift: bool, alt: bool) -> Option<usize> {
+    // AltGr may also set Ctrl. Leave it and system shortcuts to Windows.
+    if alt {
+        return None;
     }
-    match v {
-        32 => PLAY,
-        38 => BONE_UP,
-        40 => BONE_DOWN,
-        9 => CHANNEL,
-        113 => READOUT,
-        114 => 471,
-        71 => GRAPH,
-        87 => PAINT,
-        219 => PREV_SLOT,
-        221 => NEXT_SLOT,
-        187 | 107 => PLUS,
-        189 | 109 => MINUS,
-        188 => PREV_KEY,
-        190 => NEXT_KEY,
-        37 => BACK,
-        39 => FORWARD,
-        33 => PREV,
-        34 => NEXT,
-        36 => SETUP,
-        46 => DELETE,
-        66 => CHILD,
-        69 => EASE,
-        70 => FIT,
-        72 => BONES,
-        75 => KEY,
-        78 => NEW_CLIP,
-        82 => RIG,
-        83 => SKIN,
-        _ => 0,
-    }
+    let action = if ctrl {
+        match (v, shift) {
+            (78, false) => NEW,
+            (79, false) => OPEN,
+            (83, true) => COPY,
+            (83, false) => SAVE,
+            (90, false) => UNDO,
+            (89, false) | (90, true) => REDO,
+            (73, false) => IMPORT,
+            _ => return None,
+        }
+    } else {
+        match v {
+            // On a US keyboard, + is Shift and the equals key.
+            187 | 107 => PLUS,
+            _ if shift => return None,
+            32 => PLAY,
+            38 => BONE_UP,
+            40 => BONE_DOWN,
+            9 => CHANNEL,
+            113 => READOUT,
+            114 => 471,
+            71 => GRAPH,
+            87 => PAINT,
+            219 => PREV_SLOT,
+            221 => NEXT_SLOT,
+            189 | 109 => MINUS,
+            188 => PREV_KEY,
+            190 => NEXT_KEY,
+            37 => BACK,
+            39 => FORWARD,
+            33 => PREV,
+            34 => NEXT,
+            36 => SETUP,
+            46 => DELETE,
+            66 => CHILD,
+            69 => EASE,
+            70 => FIT,
+            72 => BONES,
+            75 => KEY,
+            78 => NEW_CLIP,
+            82 => RIG,
+            83 => SKIN,
+            _ => return None,
+        }
+    };
+    let navigation = matches!(
+        action,
+        BACK | FORWARD
+            | BONE_UP
+            | BONE_DOWN
+            | PREV_KEY
+            | NEXT_KEY
+            | PREV_SLOT
+            | NEXT_SLOT
+            | PREV
+            | NEXT
+    );
+    (lparam & WAS_DOWN == 0 || navigation).then_some(action)
 }
 pub fn error(msg: &str) {
     owner_error(0, msg)
@@ -702,15 +725,24 @@ extern "system" fn window(hwnd: Handle, msg: u32, w: usize, l: isize) -> isize {
                 Ok(())
             }
             0x233 => dropped(w as Handle).and_then(|paths| app.attach(hwnd, &paths)),
-            273 => app.action(hwnd, w & 0xffff),
-            31 | 256 if msg == 31 || w == 27 => {
+            // Only menu commands and keys addressed to the focused editor.
+            // Native controls and modal dialogs keep their own input handling.
+            273 if l == 0 => app.action(hwnd, w & 0xffff),
+            WM_KEYDOWN if unsafe { GetFocus() } != hwnd => return false,
+            31 | WM_KEYDOWN if msg == 31 || w == 27 => {
                 app.gesture = None;
                 unsafe {
                     ReleaseCapture();
                 }
                 Ok(())
             }
-            256 => app.action(hwnd, shortcut(w)),
+            WM_KEYDOWN => {
+                let down = |key| unsafe { GetKeyState(key) < 0 };
+                let Some(id) = shortcut(w, l, down(17), down(16), down(18)) else {
+                    return false;
+                };
+                app.action(hwnd, id)
+            }
             512 if app.gesture.is_none() => return true,
             512..=514 | 519..=520 | 522 => app.mouse(hwnd, msg, w, l),
             533 => {
@@ -754,6 +786,23 @@ impl Editor {
             return Err("Test window is too short".into());
         }
         let pointer = |x: i32, y: i32| (px(y) as isize) << 16 | px(x) as isize;
+        // The hidden window has no keyboard focus, so feed it the same
+        // command lookup with explicit modifier and repeat state.
+        let space = shortcut(32, 1, false, false, false).ok_or("Space is unbound")?;
+        self.action(h, space)?;
+        if !self.playing || shortcut(32, WAS_DOWN | 1, false, false, false).is_some() {
+            return Err("Space should start playback once per press".into());
+        }
+        self.action(h, space)?;
+        if self.playing
+            || shortcut(39, WAS_DOWN | 1, false, false, false) != Some(FORWARD)
+            || shortcut(83, 1, true, true, false) != Some(COPY)
+            || shortcut(83, 1, true, false, true).is_some()
+            || shortcut(90, WAS_DOWN | 1, true, true, false).is_some()
+            || shortcut(89, 1, true, false, false) != Some(REDO)
+        {
+            return Err("Keyboard playback, repeat or modifier check failed".into());
+        }
         self.action(h, SETUP)?;
         self.action(h, NEXT_SLOT)?;
         self.action(h, 450)?;
@@ -781,8 +830,17 @@ impl Editor {
         if self.scene.doc.revision() != rev + 1 {
             return Err("Paint stroke did not commit".into());
         }
-        self.action(h, UNDO)?;
-        self.action(h, REDO)?;
+        self.action(
+            h,
+            shortcut(90, 1, true, false, false).ok_or("Ctrl+Z is unbound")?,
+        )?;
+        self.action(
+            h,
+            shortcut(90, 1, true, true, false).ok_or("Ctrl+Shift+Z is unbound")?,
+        )?;
+        if self.scene.doc.can_redo() {
+            return Err("Ctrl+Shift+Z did not redo the paint stroke".into());
+        }
         self.action(h, NEW_CLIP)?;
         self.action(h, GRAPH)?;
         self.check_frame(h)?;

@@ -140,6 +140,61 @@ impl Edge {
     }
 }
 
+/// Render at a multiple of the requested camera resolution, then average
+/// premultiplied colors and return straight RGBA at the original dimensions.
+/// The reference renderer applies its dimension and work limits to the large frame.
+pub fn render_supersampled(
+    project: &Project,
+    pose: &Pose,
+    camera: Camera,
+    factor: u8,
+) -> Result<RgbaImage> {
+    match factor {
+        1 => return render(project, pose, camera),
+        2 | 4 => {}
+        _ => return Err("Supersample must be 1, 2 or 4".into()),
+    }
+    let factor = u32::from(factor);
+    let scale = |size: u32| {
+        size.checked_mul(factor)
+            .ok_or("Invalid camera or output dimensions")
+    };
+    let image = render(
+        project,
+        pose,
+        Camera {
+            width: scale(camera.width)?,
+            height: scale(camera.height)?,
+            zoom: camera.zoom * f64::from(factor),
+            ..camera
+        },
+    )?;
+    Ok(RgbaImage::from_fn(camera.width, camera.height, |x, y| {
+        let mut c = [0u32; 4];
+        for j in 0..factor {
+            for i in 0..factor {
+                let p = image.get_pixel(x * factor + i, y * factor + j);
+                let alpha = u32::from(p[3]);
+                for k in 0..3 {
+                    c[k] += alpha * u32::from(p[k]);
+                }
+                c[3] += alpha;
+            }
+        }
+        let n = factor * factor;
+        let a = (c[3] + n / 2) / n;
+        image::Rgba(std::array::from_fn(|k| {
+            if k == 3 {
+                a as u8
+            } else if a == 0 {
+                0
+            } else {
+                ((c[k] + c[3] / 2) / c[3]) as u8
+            }
+        }))
+    }))
+}
+
 pub fn render(project: &Project, pose: &Pose, camera: Camera) -> Result<RgbaImage> {
     let Camera {
         width,

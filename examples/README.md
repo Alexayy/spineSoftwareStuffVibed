@@ -1,4 +1,10 @@
-# Lift
+# Examples
+
+## [Ember Mage](EmberMage/README.md)
+
+Compare a single PNG and its cutout masks with the finished character rig. Try texture cleanup, inspect a dry run of the 16-part import and compare supersampled previews across five editable clips.
+
+## Lift
 
 This example was authored through the installed Codex app server using the Luma MCP tools. It applies the wave recipe to the original Beacon rig and adds separate smooth keys for the root, head, torso, scarf and left leg. The clip lasts two seconds at 24 frames per second.
 

@@ -171,6 +171,49 @@ fn tool_result(result: Result<Output>, modern: bool, current: Option<&crate::Sna
     result
 }
 
+// Only these build-time documents are addressable outside a project.
+type Guide = (&'static str, &'static str, &'static str, &'static str);
+const SKILLS: [Guide; 4] = [
+    (
+        "luma://skills/luma-rigging",
+        "luma-rigging",
+        "Inspect artwork, bind bones and check the setup pose and weights.",
+        include_str!("../../../skills/luma-rigging/SKILL.md"),
+    ),
+    (
+        "luma://skills/luma-animator",
+        "luma-animator",
+        "Author editable motion, inspect poses and refine a reviewed clip.",
+        include_str!("../../../skills/luma-animator/SKILL.md"),
+    ),
+    (
+        "luma://skills/luma-publish",
+        "luma-publish",
+        "Check an approved revision, export in headless mode and verify delivery.",
+        include_str!("../../../skills/luma-publish/SKILL.md"),
+    ),
+    (
+        "luma://skills/luma-texture-cleanup",
+        "luma-texture-cleanup",
+        "Assess alpha, recover damaged outlines and check masks before cutting or reimporting art.",
+        include_str!("../../../skills/luma-texture-cleanup/SKILL.md"),
+    ),
+];
+
+pub(crate) fn skill_names() -> [&'static str; SKILLS.len()] {
+    SKILLS.map(|(_, name, _, _)| name)
+}
+
+fn guides() -> impl Iterator<Item = Guide> {
+    std::iter::once((
+        GUIDE_URI,
+        "Animating with Luma MCP",
+        "Start here for named bone keys, timing, draft previews and guarded commits.",
+        GUIDE,
+    ))
+    .chain(SKILLS)
+}
+
 const PROMPTS: [(&str, &str, &str); 6] = [
     (
         "rig_layered_character",
@@ -180,7 +223,7 @@ const PROMPTS: [(&str, &str, &str); 6] = [
     (
         "repair_rig",
         "Identify a rig problem and preview a focused repair.",
-        "Use validate_project and get_animation_context. Reproduce the issue with a frame or contact sheet. Identify affected IDs through find_entity. Draft an isolated correction with draft_rig or apply_commands in dry_run mode. Explain any data loss and confirm destructive action before committing. Compare the same pose afterwards and report any remaining issues.",
+        "Use validate_project and get_animation_context. Reproduce the issue with a frame or contact sheet. For rough outlines or stray pixels, read luma://skills/luma-texture-cleanup and compare the source, masks and render before changing weights. Identify affected IDs through find_entity. Draft an isolated correction with draft_rig or apply_commands in dry_run mode. Explain any data loss and confirm destructive action before committing. Compare the same pose afterwards and report any remaining issues.",
     ),
     (
         "prepare_runtime_export",
@@ -292,6 +335,14 @@ impl Session {
             };
             if name == "get_capabilities" {
                 out.data["audit_enabled"] = json!(self.auditing);
+                out.data["skills"] = json!(skill_names());
+                if let Some(requested) = args["skill"].as_str() {
+                    let (uri, _, _, text) = SKILLS
+                        .iter()
+                        .find(|s| s.1 == requested)
+                        .ok_or("INVALID_ARGUMENT: Unknown skill")?;
+                    out.data["skill"] = json!({"name":requested,"uri":uri,"text":text});
+                }
             }
             if name == "close_project" {
                 let closed = &out.data["document_id"];
@@ -339,8 +390,10 @@ impl Session {
                 } else {
                     "Headless workspace. Discover approved projects and art with list_workspace before open_project or import. Use create_project for new work. Use list_documents and switch_document for multiple open projects. To keep the current project open pass keep_open=true and its guard when opening another. Save or export only when requested."
                 };
+                let skill_uris = SKILLS.map(|guide| guide.0).join(", ");
                 let instructions = format!(
                     "Start with get_status. {mode} Read luma://guide/animation or use get_animation_context to find names, roles and clips. \
+                     Apply all 12 principles of animation. Use resources/read to choose the relevant checklist from {skill_uris}. Tools-only clients can pass the skill name to get_capabilities. \
                      Preview with draft_rig or draft_animation. Use seconds or frames with fps. \
                      Pass the reviewed commit object unchanged to commit_draft and verify with review_animation. \
                      Edits stay in memory until saved. For guarded operations use the current document_id and expected_revision. \
@@ -390,7 +443,10 @@ impl Session {
                     Err(_) => json!({"resources":[]}),
                 };
                 if let Some(resources) = list["resources"].as_array_mut() {
-                    resources.push(json!({"uri":GUIDE_URI,"name":"Animating with Luma MCP","description":"Start here for named bone keys, timing, draft previews and guarded commits.","mimeType":"text/markdown","size":GUIDE.len()}));
+                    resources.extend(guides().map(|(uri, name, description, text)| {
+                        json!({"uri":uri,"name":name,"description":description,
+                            "mimeType":"text/markdown","size":text.len()})
+                    }));
                 }
                 list
             }
@@ -399,17 +455,19 @@ impl Session {
                 {"uriTemplate":"luma://project/{document_id}/revision/{revision}/diagnostics","name":"Active revision diagnostics","mimeType":"application/json"},
                 {"uriTemplate":"luma://project/{document_id}/artifact/{artifact_id}","name":"Session preview","mimeType":"image/png"}
             ]}),
-            "resources/read" if params["uri"] == GUIDE_URI => {
-                json!({"contents":[{"uri":GUIDE_URI,"mimeType":"text/markdown","text":GUIDE}]})
-            }
             "resources/read" => {
-                let Ok(s) = self.host.read() else {
-                    return Some(error(id, -32002, "No project open"));
-                };
-                let Some(data) = self.artifacts.read(&s, &params["uri"]) else {
-                    return Some(error(id, -32002, "Unknown or expired resource"));
-                };
-                data
+                let uri = &params["uri"];
+                if let Some((_, _, _, text)) = guides().find(|g| uri == g.0) {
+                    json!({"contents":[{"uri":uri,"mimeType":"text/markdown","text":text}]})
+                } else {
+                    let Ok(s) = self.host.read() else {
+                        return Some(error(id, -32002, "No project open"));
+                    };
+                    let Some(data) = self.artifacts.read(&s, uri) else {
+                        return Some(error(id, -32002, "Unknown or expired resource"));
+                    };
+                    data
+                }
             }
             "prompts/list" => {
                 json!({"prompts":PROMPTS.map(|(name,description,_)|json!({"name":name,"description":description}))})
@@ -420,7 +478,17 @@ impl Session {
                 else {
                     return Some(error(id, -32602, "Unknown prompt"));
                 };
-                json!({"messages":[{"role":"user","content":{"type":"text","text":text}}]})
+                let skill = match params["name"].as_str() {
+                    Some("rig_layered_character" | "repair_rig" | "review_skinning") => {
+                        "luma-rigging"
+                    }
+                    Some("prepare_runtime_export") => "luma-publish",
+                    _ => "luma-animator",
+                };
+                let prompt = format!(
+                    "Use the 12 principles of animation checklist in luma://skills/{skill} or the bundled skills/{skill}/SKILL.md. {text}"
+                );
+                json!({"messages":[{"role":"user","content":{"type":"text","text":prompt}}]})
             }
             _ => return Some(error(id, -32601, "Method not found")),
         };

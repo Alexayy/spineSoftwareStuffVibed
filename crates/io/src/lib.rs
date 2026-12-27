@@ -51,7 +51,7 @@ mod publish;
 mod render;
 pub use bundle::{export, export_with_page_size};
 pub use media::{Media, export_images, export_images_with_cancel, sheet};
-pub use render::{Camera, render};
+pub use render::{Camera, render, render_supersampled};
 
 use image::{ImageEncoder, ImageFormat, RgbaImage, codecs::png::PngEncoder};
 use luma_core::*;

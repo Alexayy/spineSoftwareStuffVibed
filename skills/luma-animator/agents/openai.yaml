@@ -1,0 +1,4 @@
+interface:
+  display_name: "Luma Animator"
+  short_description: "Create, review and revise editable motion in Luma"
+  default_prompt: "Use $luma-animator to animate my project in Luma and show a preview for review."

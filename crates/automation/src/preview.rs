@@ -6,7 +6,7 @@ use crate::{
 };
 use image::{Rgba, RgbaImage};
 use luma_core::{BoneId, Clip, Point, Pose, Result, Rig, Shape, Solver};
-use luma_io::{Camera, png, render};
+use luma_io::{Camera, png, render_supersampled};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
@@ -276,6 +276,7 @@ pub fn preview(s: &Snapshot, a: &Value, mut sel: Selection, sheet: bool) -> Resu
     let r = sel.rig(&s.project)?;
     let clip = sel.clip(r)?.map(|id| r.clip(id)).transpose()?;
     let size = a["size"].as_u64().unwrap_or(if sheet { 192 } else { 384 }) as u32;
+    let supersample = a["supersample"].as_u64().unwrap_or(1) as u8;
     let ticks = if sheet {
         ticks(a, clip.ok_or("Choose a clip for contact sheets")?)?
     } else {
@@ -354,7 +355,7 @@ pub fn preview(s: &Snapshot, a: &Value, mut sel: Selection, sheet: bool) -> Resu
             .unwrap_or_default();
         let matching = &exact[..exact.len().min(64)];
         let img = overlays.draw(
-            render(&s.project, &pose, camera)?,
+            render_supersampled(&s.project, &pose, camera, supersample)?,
             r,
             &pose,
             camera,

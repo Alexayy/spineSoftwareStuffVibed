@@ -13,6 +13,13 @@ use std::{
 };
 use uuid::Uuid;
 
+const BUILT_IN_SKILLS: [&str; 4] = [
+    "luma-rigging",
+    "luma-animator",
+    "luma-publish",
+    "luma-texture-cleanup",
+];
+
 struct Scratch(PathBuf);
 impl Scratch {
     fn new() -> Self {
@@ -89,6 +96,9 @@ impl Client {
             mode == "--workspace"
         );
         assert_eq!(instructions.contains("show_animation"), mode == "--attach");
+        for name in BUILT_IN_SKILLS {
+            assert!(instructions.contains(&format!("luma://skills/{name}")));
+        }
         c.write(&json!({"jsonrpc":"2.0","method":"notifications/initialized"}).to_string());
         c
     }
@@ -136,6 +146,48 @@ impl Drop for Client {
         }
         let _ = self.child.wait();
     }
+}
+
+#[test]
+fn skills_are_discoverable_before_opening_a_project() {
+    let tmp = Scratch::new();
+    let mut c = Client::start(&tmp.0, "--workspace", "2025-11-25");
+    let list = c.rpc("resources/list", json!({}));
+    let resources = list["resources"].as_array().unwrap();
+    assert_eq!(resources.len(), 1 + BUILT_IN_SKILLS.len());
+    assert_eq!(resources[0]["uri"], "luma://guide/animation");
+    let caps = c.call("get_capabilities", json!({}));
+    assert!(caps.get("skill").is_none());
+    assert_eq!(
+        caps["skills"].as_array().unwrap().len(),
+        BUILT_IN_SKILLS.len()
+    );
+    for name in BUILT_IN_SKILLS {
+        let uri = format!("luma://skills/{name}");
+        let meta = resources.iter().find(|r| r["uri"] == uri).unwrap();
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../skills")
+            .join(name)
+            .join("SKILL.md");
+        let expected = fs::read_to_string(path).unwrap();
+        assert_eq!(meta["name"], name);
+        assert_eq!(meta["mimeType"], "text/markdown");
+        assert_eq!(meta["size"], expected.len());
+        let read = c.rpc("resources/read", json!({"uri":uri}));
+        assert_eq!(read["contents"][0]["uri"], uri);
+        assert_eq!(read["contents"][0]["mimeType"], "text/markdown");
+        assert_eq!(read["contents"][0]["text"], expected);
+        assert!(caps["skills"].as_array().unwrap().contains(&json!(name)));
+        let guide = c.call("get_capabilities", json!({"skill":name}));
+        assert_eq!(guide["skill"]["uri"], uri);
+        assert_eq!(guide["skill"]["text"], expected);
+    }
+    assert_eq!(
+        c.invoke("get_capabilities", json!({"skill":"../README.md"}))["isError"],
+        true
+    );
+    assert_eq!(c.call("get_status", json!({}))["active"], false);
+    assert!(fs::read_dir(&tmp.0).unwrap().next().is_none());
 }
 
 #[test]
@@ -343,7 +395,7 @@ fn strict_protocol_paths_and_job_cancellation() {
     }
     assert_eq!(c.call("job_get", job_id)["state"], "cancelled");
     assert!(!tmp.0.join("cancelled").exists());
-    let job=c.call("export_images",json!({"document_id":doc,"expected_revision":0,"format":"sheet","frames":4,"size":48,"path":"ready"}));
+    let job=c.call("export_images",json!({"document_id":doc,"expected_revision":0,"format":"sheet","frames":4,"size":48,"supersample":2,"path":"ready"}));
     let job_id = json!({"job_id":job["job_id"]});
     for _ in 0..200 {
         if c.call("job_get", job_id.clone())["state"] != "running" {
@@ -356,6 +408,10 @@ fn strict_protocol_paths_and_job_cancellation() {
         image::open(tmp.0.join("ready/sheet.png")).unwrap().width(),
         96
     );
+    let profile: Value =
+        serde_json::from_slice(&fs::read(tmp.0.join("ready/profile.rigexport.json")).unwrap())
+            .unwrap();
+    assert_eq!(profile["supersample"], 2);
     let frames: Value =
         serde_json::from_slice(&fs::read(tmp.0.join("ready/frames.json")).unwrap()).unwrap();
     assert_eq!(frames["frames"].as_array().unwrap().len(), 4);
@@ -955,6 +1011,76 @@ fn atlas_texture_resolution_uses_named_regions_and_confined_sibling_pages() {
 }
 
 #[test]
+fn preview_supersampling_preserves_camera_and_overlay_grid() {
+    let tmp = Scratch::new();
+    image::RgbaImage::from_pixel(8, 8, image::Rgba([67, 161, 217, 255]))
+        .save(tmp.0.join("tile.png"))
+        .unwrap();
+    let mut c = Client::start(&tmp.0, "--workspace", "2025-11-25");
+    let schema = c.call("get_schema", json!({"tool":"render_preview"}));
+    let option = &schema["tool"]["inputSchema"]["properties"]["supersample"];
+    assert_eq!(option["enum"], json!([1, 2, 4]));
+    assert_eq!(option["default"], 1);
+    for name in ["render_contact_sheet", "apply_commands", "sample_pose"] {
+        let schema = c.call("get_schema", json!({"tool":name}));
+        assert!(
+            schema["tool"]["inputSchema"]["properties"]
+                .get("supersample")
+                .is_none()
+        );
+    }
+    let p = c.call("create_project", json!({"name":"Edges"}));
+    c.call(
+        "import_image",
+        json!({"document_id":p["document_id"],"expected_revision":0,"path":"tile.png","bone":p["rigs"][0]["root"]}),
+    );
+    let mut args = json!({"setup":true,"size":32,"center_x":0.5,"center_y":0.25,"zoom":1.});
+    let default = c.invoke("render_preview", args.clone());
+    assert_eq!(default["isError"], false, "{default}");
+    let decode = |r: &Value| {
+        assert_eq!(r["isError"], false, "{r}");
+        let bytes = STANDARD
+            .decode(r["content"][1]["data"].as_str().unwrap())
+            .unwrap();
+        image::load_from_memory(&bytes).unwrap().into_rgba8()
+    };
+    for factor in [1, 2, 4] {
+        args["supersample"] = json!(factor);
+        let preview = c.invoke("render_preview", args.clone());
+        let img = decode(&preview);
+        assert_eq!(img.dimensions(), (32, 32));
+        assert_eq!(
+            preview["structuredContent"]["camera"],
+            default["structuredContent"]["camera"]
+        );
+        if factor == 1 {
+            assert_eq!(preview["content"][1]["data"], default["content"][1]["data"]);
+        }
+        // The half- and quarter-pixel offsets distinguish each sampling grid.
+        assert_eq!(img.pixels().any(|p| p.0 == [67, 161, 217, 128]), factor > 1);
+        assert_eq!(
+            img.pixels().any(|p| p.0 == [67, 161, 217, 191]),
+            factor == 4
+        );
+
+        let mut overlay = args.clone();
+        overlay["overlays"] = json!(["bones"]);
+        overlay["checker"] = json!(true);
+        let grid = decode(&c.invoke("render_preview", overlay));
+        assert_eq!(grid.get_pixel(11, 0).0, [180, 180, 180, 255]);
+        assert_eq!(grid.get_pixel(12, 0).0, [120, 120, 120, 255]);
+        assert_eq!(grid.get_pixel(16, 16).0, [255, 226, 67, 255]);
+        assert_eq!(
+            grid.pixels().filter(|p| p.0 == [255, 226, 67, 255]).count(),
+            25
+        );
+    }
+    for invalid in [json!(0), json!(3), json!(5), json!(2.5), json!("2")] {
+        c.rejected("render_preview", json!({"supersample":invalid}));
+    }
+}
+
+#[test]
 fn preview_resources_are_revision_bound_session_scoped_and_bounded() {
     let tmp = Scratch::new();
     let mut client = Client::start(&tmp.0, "--workspace", "2025-11-25");
@@ -998,7 +1124,12 @@ fn preview_resources_are_revision_bound_session_scoped_and_bounded() {
         rendered["content"][1]["data"]
     );
     let list = client.rpc("resources/list", json!({}));
-    assert_eq!(list["resources"].as_array().unwrap().len(), 5);
+    let images = list["resources"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|item| item["mimeType"] == "image/png");
+    assert_eq!(images.count(), 2);
     let diagnostics = client.rpc("resources/read", json!({"uri":list["resources"][1]["uri"]}));
     let report: Value =
         serde_json::from_str(diagnostics["contents"][0]["text"].as_str().unwrap()).unwrap();
@@ -1792,13 +1923,113 @@ fn audit_is_operator_enabled_private_and_redacts_untrusted_values() {
 }
 
 #[test]
+fn png_cutout_registration_repairs_and_atomic_import() {
+    let tmp = Scratch::new();
+    let png = tmp.0.join("flat.png");
+    let mut image = image::RgbaImage::from_fn(8, 6, |x, _| {
+        if x < 3 {
+            image::Rgba([255, 5, 35, 255])
+        } else {
+            image::Rgba([25, 40, 255, 255])
+        }
+    });
+    image.get_pixel_mut(3, 1)[3] = 127;
+    image.save(&png).unwrap();
+    let mut c = Client::start(&tmp.0, "--workspace", "2025-11-25");
+    let info = c.call("create_project", json!({}));
+    let guard = json!({"document_id":info["document_id"],"expected_revision":0});
+    let mut args = guard.clone();
+    args["path"] = json!("flat.png");
+    args["dry_run"] = json!(true);
+    args["parts"] = json!([
+        {"name":"Back","polygons":[[[0,0],[3,0],[3,3],[0,3]]],
+         "fills":[{"polygon":[[3,1],[4,1],[4,3],[3,3]],"color":"ff0523"}]},
+        {"name":"Front","polygons":[[[3,1],[8,1],[8,5],[3,5]]],"alpha_min":1}
+    ]);
+    let draft = c.call("import_cutout", args.clone());
+    assert_eq!(draft["revision"], 0);
+    assert_eq!(draft["width"], 8);
+    assert_eq!(draft["height"], 6);
+    assert_eq!(draft["layer_count"], 2);
+    assert_eq!(draft["repaired_pixels"], 2);
+    let missing = &draft["coverage"]["unclaimed"];
+    assert_eq!(missing["count"], 19);
+    assert_eq!(missing["rect"], json!([0, 0, 8, 6]));
+    assert_eq!(missing["samples"].as_array().unwrap().len(), 8);
+    assert_eq!(missing["samples"][0], json!([3, 0]));
+    assert_eq!(missing["samples"][7], json!([7, 5]));
+    assert_eq!(
+        draft["coverage"]["outside_repairs"],
+        json!({"count":1,"rect":[3,1,1,1],"samples":[[3,1]]})
+    );
+    assert_eq!(draft["layers"][0]["rect"], json!([0, 0, 4, 3]));
+    assert_eq!(draft["layers"][1]["rect"], json!([3, 1, 5, 4]));
+    args["dry_run"] = json!(false);
+    args["source_sha256"] = draft["source_sha256"].clone();
+    for (field, invalid) in [
+        ("name", json!("Back")),
+        ("polygons", json!([[[0, 0], [4, 0]]])),
+        ("alpha_min", json!(256)),
+        ("unknown", json!(true)),
+    ] {
+        let mut bad = args.clone();
+        bad["parts"][1][field] = invalid;
+        c.rejected("import_cutout", bad);
+    }
+    let mut escaped = args.clone();
+    escaped["path"] = json!("../flat.png");
+    assert_eq!(
+        c.rejected("import_cutout", escaped)["code"],
+        "PATH_OUTSIDE_WORKSPACE"
+    );
+    image.get_pixel_mut(0, 0)[0] = 128;
+    image.save(&png).unwrap();
+    assert_eq!(
+        c.rejected("import_cutout", args.clone())["code"],
+        "REVISION_CONFLICT"
+    );
+    assert_eq!(c.call("get_project", json!({}))["assets"], 0);
+    image.get_pixel_mut(0, 0)[0] = 255;
+    image.save(&png).unwrap();
+    let result = c.call("import_cutout", args.clone());
+    assert_eq!(result["coverage"], draft["coverage"]);
+    assert_eq!(result["revision"], 1);
+    assert_eq!(result["layers"][0]["repaired_pixels"], 2);
+    let data = c.call("get_project", json!({"section":"project"}));
+    let rig = &data["project"]["rigs"][0];
+    for i in 0..2 {
+        let layer = &result["layers"][i];
+        assert_eq!(rig["slots"][i]["name"], layer["name"]);
+        assert_eq!(rig["slots"][i]["id"], layer["slot"]);
+        assert_eq!(rig["attachments"][i]["id"], layer["attachment"]);
+        assert_eq!(data["project"]["assets"][i]["id"], layer["asset"]);
+    }
+    assert_eq!(rig["attachments"][0]["transform"]["x"], -2.);
+    assert_eq!(rig["attachments"][0]["transform"]["y"], 1.5);
+    assert_eq!(rig["attachments"][1]["transform"]["x"], 1.5);
+    assert_eq!(rig["attachments"][1]["transform"]["y"], 0.);
+    assert_eq!(
+        c.rejected("import_cutout", args.clone())["code"],
+        "REVISION_CONFLICT"
+    );
+    args["expected_revision"] = json!(1);
+    assert_eq!(c.rejected("import_cutout", args)["code"], "NAME_AMBIGUOUS");
+    let undone = c.call(
+        "undo",
+        json!({"document_id":info["document_id"],"expected_revision":1}),
+    );
+    assert_eq!(undone["assets"], 0);
+    assert_eq!(undone["rigs"][0]["slots"], 0);
+}
+
+#[test]
 fn workspace_discovery_is_filtered_paginated_and_importable() {
     let tmp = Scratch::new();
     let dir = &tmp.0;
     let mut c = Client::start(dir, "--workspace", "2025-11-25");
     let catalog = c.rpc("tools/list", json!({}));
     let tools = catalog["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 60);
+    assert_eq!(tools.len(), 62);
     assert!(!tools.iter().any(|t| t["name"] == "show_animation"));
     let schema = tools
         .iter()
@@ -1985,3 +2216,78 @@ fn workspace_discovery_reports_bounded_json_checks() {
 
 #[path = "workflows/documents.rs"]
 mod documents;
+
+#[test]
+fn cleanup_previews_and_writes_a_registered_sibling_without_touching_a_project() {
+    let root = Scratch::new();
+    let art = root.0.join("ink.png");
+    let mut image = image::RgbaImage::from_fn(15, 15, |x, y| {
+        if x >= y {
+            image::Rgba([19u8, 31, 42, 255])
+        } else {
+            image::Rgba([249u8, 10, 202, 0])
+        }
+    });
+    image.save(&art).unwrap();
+    let mut c = Client::start(&root.0, "--workspace", "2025-11-25");
+    let mut args = json!({"path":"ink.png","destination":"soft.png","dry_run":true,"strength":90,
+        "polygons":[[[2,2],[13,2],[13,13],[2,13]]],
+        "holes":[[[5,5],[8,5],[8,8],[5,8]]]});
+    let preview = c.call("clean_texture", args.clone());
+    assert!(!root.0.join("soft.png").exists());
+    assert!(preview["alpha_changed"].as_u64().unwrap() > 0);
+    for (k, v) in [
+        ("matte", json!("FFF")),
+        ("strength", json!(101)),
+        ("remove_isolated", json!([[4, 4]])),
+        ("remove_isolated", json!([[4, 4, 4]])),
+        ("destination", json!("ink.png")),
+        ("destination", json!("../ink.png")),
+        ("path", json!("../ink.png")),
+        ("destination", json!("soft.jpg")),
+        ("polygons", json!([[[1, 1], [2, 3]]])),
+        ("polygons", json!([])),
+        ("dry_run", json!(false)),
+    ] {
+        let mut invalid = args.clone();
+        invalid[k] = v;
+        c.rejected("clean_texture", invalid);
+    }
+    args["dry_run"] = json!(false);
+    args["source_sha256"] = preview["source_sha256"].clone();
+    image[(0, 0)][0] = 20;
+    image.save(&art).unwrap();
+    assert_eq!(
+        c.rejected("clean_texture", args.clone())["code"],
+        "REVISION_CONFLICT"
+    );
+    image[(0, 0)][0] = 19;
+    image.save(&art).unwrap();
+    let project = c.call("create_project", json!({}));
+    let report = c.call("clean_texture", args.clone());
+    assert_eq!(report["output_sha256"], preview["output_sha256"]);
+    let bytes = fs::read(root.0.join("soft.png")).unwrap();
+    assert_eq!(report["output_sha256"], luma_runtime::digest(&bytes));
+    let result = image::load_from_memory(&bytes).unwrap().to_rgba8();
+    assert_eq!(image.dimensions(), result.dimensions());
+    assert_eq!(image::open(&art).unwrap().to_rgba8(), image);
+    for (x, y, pixel) in result.enumerate_pixels() {
+        let original = image[(x, y)];
+        if !(2..13).contains(&x)
+            || !(2..13).contains(&y)
+            || ((5..8).contains(&x) && (5..8).contains(&y))
+        {
+            assert_eq!(*pixel, original);
+        }
+        assert_eq!(original[3] >= 128, pixel[3] >= 128);
+        if pixel[3] > 0 {
+            assert_eq!(&pixel.0[..3], &[19, 31, 42]);
+        }
+    }
+    assert!((1..128).contains(&result[(3, 4)][3]));
+    assert!((128..255).contains(&result[(3, 3)][3]));
+    c.rejected("clean_texture", args);
+    let s = c.call("get_status", json!({}));
+    assert_eq!(s["document_id"], project["document_id"]);
+    assert_eq!(s["revision"], 0);
+}

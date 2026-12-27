@@ -215,6 +215,68 @@ fn native_workspace_actions() {
         assert!(keys.emit_by_name::<bool>("key-pressed", &[&key, &0_u32, &mods]));
         pump();
     };
+    // New receives initial focus on GTK. A bubble-phase handler loses
+    // Space to the button, even if emitting the signal directly works.
+    let controllers = win.observe_controllers();
+    let shortcuts = (0..controllers.n_items())
+        .filter_map(|i| {
+            controllers
+                .item(i)?
+                .downcast::<gtk::EventControllerKey>()
+                .ok()
+        })
+        .find(|c| c.name().as_deref() == Some("luma-shortcuts"))
+        .unwrap();
+    assert_eq!(
+        shortcuts.propagation_phase(),
+        gtk::PropagationPhase::Capture
+    );
+    let new = find(win.as_ref(), "New").unwrap();
+    let empty = gdk::ModifierType::empty();
+    let space = gdk::Key::space;
+    let down = |key: gdk::Key, code: u32, mods: gdk::ModifierType| {
+        shortcuts.emit_by_name::<bool>("key-pressed", &[&key, &code, &mods])
+    };
+    let up = |key: gdk::Key, code: u32| {
+        shortcuts.emit_by_name::<()>("key-released", &[&key, &code, &empty]);
+    };
+    let windows = app.windows().len();
+    // Playback rebuilds the toolbar on the next timer tick. A HiDPI draw
+    // can consume an entire pump interval before that tick runs.
+    let wait_for_transport = |label: &str| {
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while find(win.as_ref(), label).is_none() {
+            assert!(
+                Instant::now() < deadline,
+                "Missing transport button {label}"
+            );
+            pump();
+        }
+    };
+    assert!(new.grab_focus());
+    assert!(down(space, 65, empty));
+    assert!(down(space, 65, empty));
+    wait_for_transport("Pause");
+    up(space, 65);
+    assert!(down(space, 65, empty));
+    up(space, 65);
+    wait_for_transport("▶ Play");
+    assert_eq!(app.windows().len(), windows);
+    assert!(!down(gdk::Key::Return, 36, empty));
+    let field = gtk::Entry::new();
+    let root = win.child().unwrap().downcast::<Panel>().unwrap();
+    root.append(&field);
+    assert!(field.grab_focus());
+    for (key, code, mods) in [
+        (space, 65, empty),
+        (gdk::Key::Right, 114, empty),
+        (gdk::Key::c, 54, gdk::ModifierType::CONTROL_MASK),
+        (gdk::Key::Delete, 119, empty),
+    ] {
+        assert!(!down(key, code, mods));
+        up(key, code);
+    }
+    root.remove(&field);
     assert!(find(win.as_ref(), "▶ Play").unwrap().grab_focus());
     press(
         win.as_ref(),

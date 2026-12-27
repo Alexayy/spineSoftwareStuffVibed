@@ -290,6 +290,35 @@ fn signed_winding_uvs_concave_clipping_and_translucent_edge_ownership() {
 }
 
 #[test]
+fn supersampling_checks_scaled_dimensions_and_factors() {
+    let scene = fixture();
+    let pose = Pose::default();
+    let camera = Camera {
+        width: 33,
+        height: 23,
+        center: [1., 3.],
+        zoom: 1.,
+    };
+    for factor in [0, 3, 5] {
+        assert!(render_supersampled(&scene, &pose, camera, factor).is_err());
+    }
+    for (width, height) in [(u32::MAX, 1), (1, 4097), (2049, 2049)] {
+        let oversized = Camera {
+            width,
+            height,
+            ..camera
+        };
+        assert!(render_supersampled(&scene, &pose, oversized, 4).is_err());
+    }
+    assert_eq!(
+        render_supersampled(&scene, &pose, camera, 4)
+            .unwrap()
+            .dimensions(),
+        (33, 23)
+    );
+}
+
+#[test]
 fn golden_draw_order_blend_and_tint() {
     let mut scene = fixture();
     scene.assets[3].pixels = [0, 100, 255, 255].repeat(4).into();

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Luma Publish"
+  short_description: "Verify and export approved Luma animation clips"
+  default_prompt: "Use $luma-publish to check my approved revision, export the requested clips and prepare a handoff."

@@ -135,6 +135,7 @@ unsafe extern "system" {
     pub fn CreateMenu() -> Handle;
     pub fn CreatePopupMenu() -> Handle;
     pub fn AppendMenuW(menu: Handle, flags: u32, id: usize, title: *const u16) -> i32;
+    pub fn GetFocus() -> Handle;
     pub fn GetKeyState(key: i32) -> i16;
     pub fn SetCapture(h: Handle) -> Handle;
     pub fn ReleaseCapture() -> i32;

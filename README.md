@@ -118,9 +118,13 @@ godot --path adapters/godot -- "$work/runtime"
 
 ## Connect a local agent
 
+The [agent skills](skills/README.md) cover texture cleanup, rigging, animation review using all twelve principles and verified exports. Read them through MCP resources, through `get_capabilities` with a `skill` argument, or from the bundled Markdown files. Project examples in `skills/optional` stay separate from the built-in guides.
+
 For Codex, see [connection instructions and two example prompts](docs/codex.md). From the Linux archive, run `bash scripts/connect-codex.sh` for file-based editing or `bash scripts/connect-codex.sh --live-stdio` to let Codex open and animate a visible editor. On Windows, the archive includes `Connect Codex.cmd`. The [artist guide](docs/artist-tools.md) covers how to draft by name, inspect a preview and commit one undoable change. In a live window, `show_animation` selects a clip and scrubs or starts playback.
 
-The MCP catalog offers 60 headless tools and 29 live tools. A headless session keeps up to eight projects open with separate histories and one active document. Save before starting a recoverable image or profile export. See [interrupted export recovery](docs/automation.md#recover-an-interrupted-export). For stdio, point the server at an existing private directory containing only the projects and artwork the client may access. Replace both absolute paths.
+Starting from a single PNG? Use [luma-texture-cleanup](skills/luma-texture-cleanup/SKILL.md) to check for pinholes, fringing and broken outlines before cutting. A vision-capable agent can plan the cuts and hidden overlaps using [luma-rigging](skills/luma-rigging/SKILL.md). The headless [import_cutout tool](docs/automation.md#cut-one-png-into-registered-parts) applies the supplied masks, extends specified surfaces and keeps the pieces aligned for rigging. Inspect the repaired joints in motion.
+
+The MCP catalog offers 62 headless tools and 29 live tools. A headless session keeps up to eight projects open with separate histories and one active document. Save before starting a recoverable image or profile export. See [interrupted export recovery](docs/automation.md#recover-an-interrupted-export). For stdio, point the server at an existing private directory containing only the projects and artwork the client may access. Replace both absolute paths.
 
 ```json
 {

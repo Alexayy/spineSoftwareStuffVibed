@@ -15,7 +15,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
-from package_adapters import stage
+from package_adapters import check_skills, stage
 TRIPLE = "x86_64-pc-windows-gnu"
 EXES = ("luma-studio", "luma-cli", "luma-mcp")
 BRIDGE = Path("adapters/godot/luma_bridge.dll")
@@ -199,6 +199,7 @@ def launcher(root):
 
 def smoke(root, work, prefix):
     """No UCRT64 PATH, no preinstalled GTK configuration, fresh profile."""
+    check_skills(root)
     system = Path(os.environ["SystemRoot"])
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith(
         ("MSYS", "MINGW", "GTK", "GIO_", "GDK_", "XDG_", "GSETTINGS_"))}

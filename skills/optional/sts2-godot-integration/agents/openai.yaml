@@ -1,0 +1,4 @@
+interface:
+  display_name: "STS2 Godot Integration"
+  short_description: "Import approved Luma sheets into a Godot mod"
+  default_prompt: "Use $sts2-godot-integration to verify this approved animation handoff and integrate it into my Godot mod."

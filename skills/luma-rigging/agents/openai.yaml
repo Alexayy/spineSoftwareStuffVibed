@@ -1,0 +1,4 @@
+interface:
+  display_name: "Luma Rigging"
+  short_description: "Cut flat art, repair hidden surfaces and test a Luma rig"
+  default_prompt: "Use $luma-rigging to inspect this artwork, separate moving parts, repair hidden surfaces and test the rig in extreme poses."

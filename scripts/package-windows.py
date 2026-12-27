@@ -155,9 +155,6 @@ def main():
             shutil.copy2(ROOT/"docs"/doc,base/doc)
         (base/"scripts").mkdir(exist_ok=True)
         shutil.copy2(ROOT/"scripts/check-interchange.py",base/"scripts/check-interchange.py")
-        (base / "Examples").mkdir()
-        for example in ("Lift.rigproj", "Lift.gif", "README.md"):
-            shutil.copy2(ROOT / "examples" / example, base / "Examples" / example)
         notices(base,meta)
         hashes = [f"{hashlib.sha256(f.read_bytes()).hexdigest()}  {f.relative_to(base).as_posix()}"
                   for f in sorted(base.rglob("*")) if f.is_file()]

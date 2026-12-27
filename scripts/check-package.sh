@@ -12,6 +12,7 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/Luma package Ž.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 tar xzf "$archive" --strip-components=1 -C "$work"
 cd "$work"
+python3 "$repo/scripts/package_adapters.py" --check-skills "$work"
 test -s docs/authoring.md
 test -s docs/godot.md
 test -s docs/unity.md
@@ -27,6 +28,9 @@ test -s THIRD_PARTY_NOTICES.md
 test -d licenses
 test -s examples/README.md
 test -s examples/Lift.gif
+test -s examples/EmberMage/README.md
+test -s examples/EmberMage/source/Mage.png
+test -s examples/EmberMage/source/mask-plan.json
 export XDG_CONFIG_HOME="$work/config" XDG_DATA_HOME="$work/data" XDG_CACHE_HOME="$work/cache"
 if [[ "$archive" == *-portable.tar.gz || -f linux-runtime.json ]]; then
     python3 "$repo/scripts/linux_runtime.py" --check "$work"
@@ -35,6 +39,7 @@ if [[ "$archive" == *-portable.tar.gz || -f linux-runtime.json ]]; then
     fi
 fi
 ./luma-cli validate examples/Lift.rigproj
+./luma-cli validate examples/EmberMage/EmberMage.rigproj
 python3 scripts/check-codex.py ./luma-mcp
 ./luma-cli demo beacon.rigproj
 ./luma-cli validate beacon.rigproj

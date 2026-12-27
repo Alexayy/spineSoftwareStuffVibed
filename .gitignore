@@ -1,4 +1,8 @@
 /target
+/local-art/
+# Personal artwork, working files and private exports stay off the index.
+/.private-art/
+/generated_images/
 /.idea/
 /.codex/
 /.agents/

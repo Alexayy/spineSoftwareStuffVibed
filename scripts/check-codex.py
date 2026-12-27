@@ -81,6 +81,17 @@ def check(server, codex, directory, example):
                 call("notifications/initialized", {}, True)
                 names = {t["name"] for t in call("tools/list", {})["tools"]}
             assert {"draft_animation", "draft_rig", "commit_draft", "review_animation"} <= names, names
+            catalog = tool("get_capabilities")
+            assert set(catalog["skills"]) == {
+                "luma-rigging", "luma-animator", "luma-publish", "luma-texture-cleanup"
+            }
+            for name in catalog["skills"]:
+                guide = tool("get_capabilities", skill=name)["skill"]
+                assert guide["name"] == name and f"name: {name}" in guide["text"]
+                assert guide["uri"] == f"luma://skills/{name}"
+                if not codex:
+                    doc = call("resources/read", dict(uri=guide["uri"]))["contents"][0]
+                    assert doc["text"] == guide["text"]
             tool("create_project", demo=True)
             tool("get_animation_context")
             keys = [dict(at=f, bone="role:root", y=y, ease="smooth")

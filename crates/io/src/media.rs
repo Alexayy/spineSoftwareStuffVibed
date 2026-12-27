@@ -1,4 +1,4 @@
-use super::{Camera, ExportProfile, bundle, png, publish, render, render::Bounds};
+use super::{Camera, ExportProfile, bundle, png, publish, render::Bounds, render_supersampled};
 use image::{
     Delay, Frame, RgbaImage,
     codecs::{
@@ -124,39 +124,8 @@ impl<'a> Sequence<'a> {
             self.profile.skin,
             self.profile.preroll_cycles,
         )?;
-        let factor = u32::from(self.profile.supersample);
-        let mut camera = self.camera;
-        camera.width *= factor;
-        camera.height *= factor;
-        camera.zoom *= f64::from(factor);
-        let mut image = render(self.project, &pose, camera)?;
-        // Average premultiplied channel values to avoid dark transparent edges.
-        if factor > 1 {
-            image = RgbaImage::from_fn(self.camera.width, self.camera.height, |x, y| {
-                let mut c = [0u32; 4];
-                for j in 0..factor {
-                    for i in 0..factor {
-                        let p = image.get_pixel(x * factor + i, y * factor + j);
-                        let alpha = u32::from(p[3]);
-                        for k in 0..3 {
-                            c[k] += alpha * u32::from(p[k]);
-                        }
-                        c[3] += alpha;
-                    }
-                }
-                let n = factor * factor;
-                let a = (c[3] + n / 2) / n;
-                image::Rgba(std::array::from_fn(|k| {
-                    if k == 3 {
-                        a as u8
-                    } else if a == 0 {
-                        0
-                    } else {
-                        ((c[k] + c[3] / 2) / c[3]) as u8
-                    }
-                }))
-            });
-        }
+        let mut image =
+            render_supersampled(self.project, &pose, self.camera, self.profile.supersample)?;
         if let Some(bg) = self.profile.background {
             let mut base = RgbaImage::from_pixel(image.width(), image.height(), image::Rgba(bg));
             image::imageops::overlay(&mut base, &image, 0, 0);

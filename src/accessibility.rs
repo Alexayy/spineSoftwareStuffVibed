@@ -201,6 +201,26 @@ fn navigate(s: &mut State, action: Navigation) -> Result<()> {
     Ok(())
 }
 
+fn navigation(key: Key, mods: Mods) -> Option<Navigation> {
+    let mods = mods & gtk::accelerator_get_default_mod_mask();
+    Some(match key {
+        Key::Up | Key::Down if mods.is_empty() => Navigation::Row(key == Key::Down),
+        Key::Up | Key::Down if mods == Mods::CONTROL_MASK => {
+            Navigation::Component(key == Key::Down)
+        }
+        Key::Left | Key::Right if mods == Mods::CONTROL_MASK => Navigation::Key(key == Key::Right),
+        Key::Home | Key::End if mods.is_empty() => Navigation::Boundary(key == Key::End),
+        Key::Return | Key::KP_Enter if mods.is_empty() || mods == Mods::SHIFT_MASK => {
+            Navigation::Select(!mods.is_empty())
+        }
+        _ => return None,
+    })
+}
+
+pub fn timeline_key(key: Key, mods: Mods) -> bool {
+    navigation(key, mods).is_some()
+}
+
 pub fn timeline(time: &gtk::DrawingArea, state: &Shared) {
     let help = "Up and Down move between rows. Ctrl and Left or Right select the previous or next key. Ctrl and Up or Down switch components. Enter selects a key. Shift and Enter toggles it. Home and End seek to the clip boundaries. F6 changes panel.";
     time.set_focusable(true);
@@ -210,20 +230,8 @@ pub fn timeline(time: &gtk::DrawingArea, state: &Shared) {
     keys.set_name(Some("luma-timeline"));
     let state = state.clone();
     keys.connect_key_pressed(move |_, key, _, mods| {
-        let mods = mods & gtk::accelerator_get_default_mod_mask();
-        let action = match key {
-            Key::Up | Key::Down if mods.is_empty() => Navigation::Row(key == Key::Down),
-            Key::Up | Key::Down if mods == Mods::CONTROL_MASK => {
-                Navigation::Component(key == Key::Down)
-            }
-            Key::Left | Key::Right if mods == Mods::CONTROL_MASK => {
-                Navigation::Key(key == Key::Right)
-            }
-            Key::Home | Key::End if mods.is_empty() => Navigation::Boundary(key == Key::End),
-            Key::Return | Key::KP_Enter if mods.is_empty() || mods == Mods::SHIFT_MASK => {
-                Navigation::Select(!mods.is_empty())
-            }
-            _ => return glib::Propagation::Proceed,
+        let Some(action) = navigation(key, mods) else {
+            return glib::Propagation::Proceed;
         };
         state.borrow_mut().action(|s| navigate(s, action));
         glib::Propagation::Stop

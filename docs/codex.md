@@ -4,12 +4,14 @@ Luma exposes an MCP server over standard input and output. It runs locally. Code
 
 ## Choose a connection
 
+In either mode ask the agent to call `get_capabilities` with `{"skill":"luma-animator"}` and follow the returned `skill.text`. The other built-in names are `luma-texture-cleanup`, `luma-rigging` and `luma-publish`. Use the cleanup guide to check source alpha and compare the edges of a proposed repair before import. See `skills/README.md` at the distribution root for project-local shortcuts, a review workflow and optional integrations.
+
 | Connection | What Codex can do | Who saves |
 |---|---|---|
 | luma | Open or create a project, import artwork, rig, animate, render previews, save new files and export | Codex can save to a new name in the workspace |
 | luma_live | Launch one visible editor, inspect its document, edit, scrub and play clips, undo and redo | You save in that window |
 
-Headless connections expose 60 tools. Use `list_documents` and `switch_document` for up to eight open projects. Read the new document ID and revision after each switch. To resume a saved export after a disconnect, follow [job recovery](automation.md#recover-an-interrupted-export). Live connections expose 29 tools and control one visible window.
+Headless connections expose 62 tools. For a single PNG, ask the agent to follow `luma-rigging` and use [import_cutout](automation.md#cut-one-png-into-registered-parts) to separate the parts and test the reconstructed overlaps. Use `list_documents` and `switch_document` for up to eight open projects. Read the new document ID and revision after each switch. To resume a saved export after a disconnect, follow [job recovery](automation.md#recover-an-interrupted-export). Live connections expose 29 tools and control one visible window.
 
 The two connections are independent. A file opened in both places can diverge. For an interactive session, use the live connection on its own. Neither connection opens a network listener.
 

@@ -1,0 +1,15 @@
+LIBRARY ntdll.dll
+EXPORTS
+NtCreateFile
+NtCreateNamedPipeFile
+NtOpenFile
+NtReadFile
+NtSetInformationFile
+NtWriteFile
+RtlNtStatusToDosError
+memcmp
+memcpy
+memmove
+memset
+wcslen
+strlen

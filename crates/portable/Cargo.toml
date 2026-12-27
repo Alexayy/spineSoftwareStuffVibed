@@ -1,0 +1,19 @@
+[package]
+name = "luma-portable"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+luma-automation.workspace = true
+luma-core.workspace = true
+luma-document.workspace = true
+luma-io.workspace = true
+image.workspace = true
+luma-runtime.workspace = true
+
+[dev-dependencies]
+luma-automation.workspace = true
+luma-core.workspace = true
+luma-document.workspace = true
+luma-io.workspace = true

@@ -1,0 +1,62 @@
+using System;
+using System.Linq;
+using Luma;
+
+static void Check(bool value, string failure)
+{
+    if (!value) throw new Exception(failure);
+}
+
+using var a = new LumaRuntime(args[0]);
+using var b = new LumaRuntime(args[0], a.Bundle.rig);
+Check(a.Pose.draws.Length > 0 && a.Bundle.ticks_per_second == 120000, "Unbaked pose");
+for (int i = 0; i < a.Bundle.assets.Length; ++i)
+{
+    var image = a.Bundle.assets[i];
+    var data = a.Pixels(i);
+    Check(data.Length == image.width * image.height * 4 && data.Any(v => v != 0), "Native texture copy");
+}
+
+bool step = false;
+a.Updated += pose => {
+    foreach (var n in pose.notifications)
+        if (n.kind.type == "authored" && (string)n.kind.payload["name"] == "step_left") step = true;
+};
+a.Play("Walk");
+a.Advance(0.55);
+Check(step && a.Pose.tracks[0].tick == 66000 && b.Pose.tracks.Length == 0, "Playback events and isolation");
+a.Skins("Lagoon");
+a.Target("head", 25, -10);
+a.Control("Root", 20, 30, 15);
+a.Advance(0.1);
+float[] head = a.Pose.transforms[Array.IndexOf(a.Bundle.bones, "head")];
+Check(Math.Abs(head[4] - 25) < 0.001 && Math.Abs(head[5] + 10) < 0.001, "Fixed target");
+a.ClearControl("Root");
+a.ClearControl("head");
+a.Play("Wave", 1);
+a.Mask(1, new[] { "arm right" });
+a.Mix(1, 0.5f, true);
+a.Seek(1, 1000);
+a.Speed(1, 2);
+a.Hold(1);
+a.Advance(0.01);
+Check(a.Pose.tracks[1].tick == 1000, "Hold");
+a.Resume(1);
+a.Advance(0.01);
+Check(a.Pose.tracks[1].tick == 3400, "Speed");
+a.Stop(1, 1200);
+a.Advance(0.01);
+Check(a.Pose.tracks.Length == 1, "Track fade");
+var before = a.Pose.tracks[0].tick;
+try { a.Play("missing"); throw new Exception("Missing clip was accepted"); }
+catch (InvalidOperationException) { }
+a.Advance(0.0);
+Check(a.Pose.tracks[0].tick == before, "Failed command changed native state");
+a.Enqueue("Idle", 0, false, 600, 2400, "reverse");
+a.Advance(1);
+Check(a.Pose.tracks[0].queued == 0 && a.Pose.tracks[0].tick > 120000, "Queued reverse clip");
+a.ResetPhysics();
+b.Dispose();
+try { b.Advance(0.1); throw new Exception("Disposed actor was accepted"); }
+catch (ObjectDisposedException) { }
+Console.WriteLine("C# native integration passed. Textures, clocks, sockets, masks, skins, controls, disposal and events.");

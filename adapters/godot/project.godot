@@ -1,0 +1,13 @@
+config_version=5
+
+[application]
+config/name="Luma playback"
+run/main_scene="res://viewer.tscn"
+
+[display]
+window/size/viewport_width=864
+window/size/viewport_height=540
+
+[rendering]
+renderer/rendering_method="gl_compatibility"
+environment/defaults/default_clear_color=Color(0.066,0.092,0.149,1)

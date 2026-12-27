@@ -1,0 +1,43 @@
+[workspace]
+members = ["crates/*"]
+resolver = "3"
+
+[workspace.package]
+edition = "2024"
+version = "0.1.0"
+rust-version = "1.100"
+
+[workspace.dependencies]
+luma-core = { path = "crates/core" }
+luma-document = { path = "crates/document" }
+luma-io = { path = "crates/io" }
+luma-runtime = { path = "crates/runtime" }
+luma-automation = { path = "crates/automation" }
+serde = {version="1",features=["derive","rc"]}
+serde_json = {version="1",features=["float_roundtrip"]}
+image = {version="0.25",default-features=false,features=["png","jpeg","gif"]}
+uuid = {version="1",features=["v4","serde"]}
+crc32fast = "1"
+sha2 = "0.11"
+flate2 = "1"
+base64 = "0.22"
+
+[package]
+name = "luma-studio"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+default-run = "luma-studio"
+
+[dependencies]
+gtk = {package="gtk4",version="0.11",features=["v4_10"]}
+luma-gpu = { path = "crates/gpu" }
+luma-automation.workspace = true
+luma-core.workspace = true
+luma-document.workspace = true
+luma-io.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[profile.dev]
+debug = 0

@@ -1,0 +1,9 @@
+[configuration]
+entry_symbol = "luma_godot_init"
+compatibility_minimum = "4.2"
+reloadable = false
+
+[libraries]
+linux.x86_64 = "./libluma_bridge.so"
+windows.x86_64 = "./luma_bridge.dll"
+macos = "./libluma_bridge.dylib"

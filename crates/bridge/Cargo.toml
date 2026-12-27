@@ -1,0 +1,14 @@
+[package]
+name = "luma-bridge"
+edition.workspace = true
+version.workspace = true
+rust-version.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+luma-runtime.workspace = true
+luma-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true

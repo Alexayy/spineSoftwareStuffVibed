@@ -1,0 +1,14 @@
+[package]
+name = "luma-document"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+luma-core.workspace = true
+image.workspace = true
+
+[dev-dependencies]
+luma-io.workspace = true

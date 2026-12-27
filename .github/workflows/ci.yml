@@ -1,0 +1,103 @@
+name: Build and release
+on:
+  push:
+    branches: [main, master]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    uses: ./.github/workflows/windows-portable.yml
+  workspace:
+    name: Linux desktop and workspace
+    timeout-minutes: 60
+    runs-on: ubuntu-24.04
+    env:
+      RUSTUP_TOOLCHAIN: "1.100.0"
+      GSK_RENDERER: cairo
+      GDK_BACKEND: x11
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Install build and display dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-4-dev libgtk-4-common libglib2.0-bin pkg-config xvfb xauth mesa-vulkan-drivers libvulkan1 ffmpeg
+          rustup toolchain install 1.100.0 --profile minimal --component rustfmt --component clippy
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --locked --all-targets -- -D warnings
+      - run: cargo test --workspace --locked --all-targets
+      - run: cargo test --workspace --locked --doc
+      - run: cargo build --locked -p luma-studio -p luma-automation --bins
+      - run: python3 scripts/check-codex.py target/debug/luma-mcp
+      - run: python3 scripts/check-interchange.py --self-test --cli target/debug/luma-cli
+      - run: xvfb-run -a cargo test --locked -p luma-studio native_art_review -- --ignored --test-threads=1
+      - run: xvfb-run -a cargo test --locked -p luma-studio native_physics_form_round_trips_every_axis -- --ignored --test-threads=1
+      - run: xvfb-run -a python3 scripts/check-live.py
+      - run: cargo test --locked -p luma-io --test audio -- --ignored
+      - run: cargo test --locked -p luma-gpu --test vulkan -- --ignored
+      - run: xvfb-run -a cargo test --locked -p luma-studio native_runtime_preview -- --ignored --test-threads=1
+      - run: xvfb-run -a cargo test --locked -p luma-studio native_workspace_actions -- --ignored --test-threads=1
+      - run: xvfb-run -a cargo test --locked -p luma-studio native_recipe_preview -- --ignored --test-threads=1
+      - run: xvfb-run -a cargo test --locked -p luma-studio native_project_browser -- --ignored --test-threads=1
+      - run: cargo test --locked -p luma-automation --test automation live_bridge_checks_the_current_editor_revision_and_history -- --ignored
+      - name: Verify the Godot runtime and native adapter
+        run: |
+          name=Godot_v4.8-stable_linux.x86_64
+          curl --fail --location --retry 3 --output "$RUNNER_TEMP/godot.zip" \
+            "https://github.com/godotengine/godot/releases/download/4.8-stable/$name.zip"
+          echo "df6cc1aa1dab73ae61bfe9607a4cbcd8e9d8312f1c2792bc7234c2c3bb3b8893  $RUNNER_TEMP/godot.zip" | sha256sum --check
+          mkdir "$RUNNER_TEMP/engine"
+          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP/engine"
+          mv "$RUNNER_TEMP/engine/$name" "$RUNNER_TEMP/engine/godot"
+          echo "$RUNNER_TEMP/engine" >> "$GITHUB_PATH"
+          PATH="$RUNNER_TEMP/engine:$PATH" python3 adapters/godot/check.py
+      - name: Test a fresh extraction including the GTK runtime and live MCP
+        run: |
+          python3 -B scripts/package-linux.py --portable
+          LUMA_CHECK_DESKTOP=1 xvfb-run -a bash scripts/check-package.sh target/luma-*-portable.tar.gz
+      - uses: actions/upload-artifact@v7
+        with:
+          name: portable-linux
+          path: |
+            target/luma-*-portable.tar.gz
+            target/luma-*-portable.tar.gz.sha256
+          if-no-files-found: error
+          compression-level: 0
+
+  publish:
+    name: Publish portable archives
+    needs: [workspace, windows]
+    if: >-
+      github.event_name != 'pull_request' &&
+      (github.ref == format('refs/heads/{0}', github.event.repository.default_branch) ||
+       startsWith(github.ref, 'refs/tags/v'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    concurrency:
+      group: publish-${{ github.repository }}
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            Cargo.toml
+            scripts/publish-release.py
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: portable-*
+          path: dist
+          merge-multiple: true
+      - name: Verify both checksums and publish a new workspace version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/publish-release.py dist

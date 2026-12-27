@@ -1,0 +1,50 @@
+window.luma { background: #141922; color: #e1e8f0; font-family: "Inter", "Noto Sans", sans-serif; font-size: 13px; }
+.luma button, .luma entry, .luma dropdown button {
+  background: #2c3544; color: #dbe5ef; border: 1px solid #394457;
+  box-shadow: none; text-shadow: none; outline-offset: -2px;
+  min-height: 22px; min-width: 8px; padding: 3px 9px; border-radius: 5px;
+}
+.luma entry { background: #171d27; }
+.luma button:hover { background: #3a475b; }
+.luma button:disabled { color: #758195; }
+.luma button.tree, .luma button.chosen { border-color: transparent; padding: 1px 6px; }
+.luma button.tree { background: transparent; }
+.luma button.tree:hover { background: #2a3342; }
+.luma button.chosen { background: #254642; color: #7cebd2; }
+.luma button.key { color: #ffb464; }
+.luma button.primary { color:#102420; background:#64dfc4; border-color:#64dfc4; font-weight: 700; }
+.luma button.primary:hover { background:#94efd9; }
+.luma .toolbar, .luma .status { background:#202733; padding: 7px 10px; }
+.luma .sidebar { background:#202733; padding: 10px; }
+.luma .treebox { border-spacing: 2px; }
+.luma .brand { color:#6ce4c9; font-size: 16px; font-weight: 900; letter-spacing: 2px; padding: 0 10px 0 3px; }
+.luma .section { color: #98a8bf; font-weight: bold; font-size: 11px; letter-spacing: 1px; padding: 8px 1px 3px; }
+.luma .name { font-weight: bold; font-size: 17px; }
+.luma .status { color: #aab9cd; font-size: 12px; }
+.luma separator { background: #111720; min-width: 3px; min-height: 3px; }
+.luma .warn { color: #ffc188; }
+.luma .readout { font-family: monospace; color: #ffbd7c; font-size: 13px; }
+.luma popover contents, .luma listview { background:#202733; color:#dbe5ef; }
+.luma listview row:selected { background: #254642; color: #7cebd2; }
+.luma headerbar { background: #191f2a; color: #dbe5ef; box-shadow: none; }
+.luma entry placeholder, .luma entry image, .luma searchentry text, .luma entry text placeholder { color: #a3b4ca; opacity: 1; }
+.luma entry:focus-within { border-color: #64dfc4; }
+.luma notebook, .luma notebook > stack { background: #202733; border: 0; }
+.luma notebook > header, .luma notebook > header > tabs { background: #171d27; border: 0; box-shadow: none; }
+.luma notebook > header > tabs > tab { border: 0; color: #98a8bf; padding: 8px 12px; margin: 0; background: #171d27; box-shadow: none; }
+.luma notebook > header > tabs > tab:checked { color: #7cebd2; background: #202733; box-shadow: inset 0 -2px #64dfc4; }
+.luma notebook > header > tabs > tab:hover { color: #e2e7f1; background: #2c3544; }
+.luma notebook > header arrow { color: #a3b4ca; }
+.luma .toolbar button { padding: 3px 7px; }
+.luma button.tree { color: #bac9db; }
+.luma .sidebar button { padding: 3px 7px; }
+.luma .sidebar button.tree, .luma .sidebar button.chosen { padding: 1px 6px; }
+
+/* Keep keyboard location visible against active and inactive controls. */
+.luma button:focus-visible, .luma drawingarea:focus-visible,
+.luma notebook > header tab:focus-visible, .luma checkbutton:focus-visible,
+.luma entry:focus-within, .luma spinbutton:focus-within {
+  outline: 2px solid #ffce88;
+  outline-offset: -3px;
+}
+.luma button.primary:focus-visible { outline-color: #183342; }

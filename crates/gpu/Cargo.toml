@@ -1,0 +1,15 @@
+[package]
+name = "luma-gpu"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+luma-core.workspace = true
+luma-io.workspace = true
+wgpu = { version = "27.0.1", default-features = false, features = ["std", "vulkan", "wgsl"] }
+pollster = "1"
+bytemuck = "1"
+
+[dev-dependencies]
+luma-document.workspace = true

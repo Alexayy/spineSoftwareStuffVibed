@@ -1,0 +1,21 @@
+LIBRARY ucrtbase.dll
+EXPORTS
+_hypot
+acos
+atan2
+ceil
+cos
+exp
+floor
+fmod
+round
+roundf
+sin
+trunc
+ceilf
+expf
+floorf
+fma
+fmodf
+sinf
+truncf
